@@ -1,0 +1,75 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
+
+chmod +x .githooks/pre-commit .githooks/post-merge scripts/*.sh 2>/dev/null || true
+
+if [ -e ".git" ]; then
+  CURRENT_HOOKS="$(git config --get core.hooksPath || true)"
+  if [ "$CURRENT_HOOKS" != ".githooks" ]; then
+    git config core.hooksPath .githooks
+  fi
+fi
+
+agent-ctl hook normalize-lf --worktree >/dev/null
+agent-ctl privacy scan >/dev/null
+{% if use_sharded_roadmap %}agent-ctl plan validate >/dev/null
+agent-ctl plan sync --check >/dev/null
+{% endif %}{% if stack_kotlin != 'none' %}
+if [ -f "./gradlew" ]; then
+  chmod +x ./gradlew 2>/dev/null || true
+  ./gradlew detekt --console=plain -q
+fi
+{% endif %}{% if stack_rust %}
+if [ -f "./Cargo.toml" ]; then
+  cargo fmt --all -- --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  if command -v cargo-deny >/dev/null 2>&1; then
+    cargo deny check licenses bans sources
+  fi
+  if command -v cargo-modules >/dev/null 2>&1; then
+    cargo modules dependencies --no-externs --no-sysroot --no-fns --no-traits --no-types >/dev/null
+  fi
+fi
+{% endif %}{% if stack_python %}
+if [ -f "./pyproject.toml" ]; then
+  uv run --locked ruff check --quiet
+  uv run --locked ruff format --check --quiet
+  if [ -f "./tach.toml" ] && command -v tach >/dev/null 2>&1; then
+    tach check
+    tach check-external
+  fi
+  uv run --locked mypy . --no-error-summary >/dev/null
+fi
+{% endif %}{% if stack_iac %}
+if find . -name '*.tf' -print | head -n 1 | grep -q . ; then
+  if command -v terraform >/dev/null 2>&1; then
+    terraform fmt -check -recursive
+  fi
+  if command -v tflint >/dev/null 2>&1; then
+    tflint --recursive
+  fi
+  if command -v trivy >/dev/null 2>&1; then
+    trivy config --quiet --exit-code 1 .
+  fi
+fi
+if command -v yamllint >/dev/null 2>&1; then
+  if find . \( -name '*.yml' -o -name '*.yaml' \) -print | head -n 1 | grep -q . ; then
+    yamllint -s .
+  fi
+fi
+{% endif %}{% if stack_ts %}
+if [ -f "./package.json" ]; then
+  if [ -f "./biome.json" ] || [ -f "./biome.jsonc" ]; then
+    npx --no-install biome check .
+  fi
+  if [ -f "./tsconfig.json" ]; then
+    npx --no-install tsc --noEmit
+  fi
+fi
+{% endif %}

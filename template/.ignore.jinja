@@ -1,0 +1,19 @@
+docs/archive/
+{% if stack_kotlin != 'none' %}build/
+**/build/
+.gradle/
+{% endif %}{% if stack_rust %}target/
+{% endif %}{% if stack_python %}.venv/
+.tach/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+{% endif %}{% if stack_iac %}.terraform/
+**/.terraform/
+.terragrunt-cache/
+**/.terragrunt-cache/
+{% endif %}{% if stack_ts %}node_modules/
+dist/
+.next/
+coverage/
+{% endif %}

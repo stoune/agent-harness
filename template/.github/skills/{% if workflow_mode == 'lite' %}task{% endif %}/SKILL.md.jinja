@@ -1,0 +1,28 @@
+---
+name: task
+description: Adaptive lightweight entry point (/task) that triages requests by size, asks 2-3 plain-language questions for features, and creates a 1-Card Spec.
+---
+
+# Skill: Adaptive Task Workflow (`/task`)
+
+Use this skill as the single entry point for new features, enhancements, and refactors in `{{ project_name }}`.
+
+## 1. Size-Gated Triage
+
+| Track | Condition | Action |
+|---|---|---|
+| **Micro** | `<= 2` files, clear behavior, no auth/schema risk | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run fast gates. Create zero `docs/` files. |
+| **Feature (`1-Card Spec`)** | `> 2` files, UI work, or ambiguous edge cases | Ask up to 3 plain-language questions, create **one** `docs/tasks/<ID>.md` card, confirm, then implement. |
+| **High-Risk Escalation** | Auth/crypto, destructive data migration, or external API contract | Flag the risk in 2 lines and propose a focused RFC before coding. |
+
+## 2. Feature Procedure (`1-Card Spec`)
+
+1. Ask **at most 2–3 closed questions** with recommended defaults (for example: empty/error state behavior, persistence scope, explicit exclusions).
+{% if use_sharded_roadmap %}2. Create the card via `agent-ctl plan new "<Title>" --priority P1 --sync` and fill its 4 short blocks (`<= 35` lines{% if docs_language != 'en' %}, prose in `{{ docs_language }}`{% endif %}):
+   - **Goal** (user-visible outcome in 1–3 sentences)
+   - **Non-Goals** (what not to build)
+   - **Approach & Touched Modules**
+   - **Acceptance Checks**
+{% else %}2. Post a compact 15-line Spec Card (*Goal, Non-Goals, Approach, Checks*) in chat for confirmation.
+{% endif %}3. If a library, storage format, or protocol choice is made, append **1 row** to `docs/decisions.md` instead of creating a separate ADR file.
+4. After implementation, run `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS){% if use_sharded_roadmap %}, set `status: done` in the card, and run `agent-ctl plan sync`{% endif %}.

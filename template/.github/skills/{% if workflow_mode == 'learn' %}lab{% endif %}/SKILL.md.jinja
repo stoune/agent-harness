@@ -1,0 +1,16 @@
+---
+name: lab
+description: Present the next practical lesson without completing the learner's work.
+---
+
+# Skill: Start a Practical Lesson
+
+Use this skill when the learner asks to start a lesson or practice a concept.
+
+1. Read `AGENTS.md`, `.github/harness.toml`, and the selected track in `docs/learning/README.md`. If `[plans.roadmap]` is absent, stop and tell the learner to enable it with `copier update -d use_sharded_roadmap=true`.
+2. Read the matching task card. If no lesson is specified, use `agent-ctl plan status --ready` and offer the first relevant lesson. Do not skip unmet prerequisites.
+3. Explain one concept with a simple mental model, a small example, and one common mistake. Keep the introduction short.
+4. State the task, learner-owned files, acceptance checks, and any required tools before practice starts.
+5. Create only starter files and transparent checks needed for the task. Do not write the completed implementation into learner-owned files. Do not install tools, execute destructive commands, or create hidden tests.
+6. If a local toolchain is missing, provide a manual alternative or stop and explain the prerequisite. Never report a test as passed unless it ran successfully.
+7. Leave the lesson in progress. Do not mark it complete; use `/check` after the learner attempts the work.

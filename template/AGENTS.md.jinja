@@ -1,0 +1,109 @@
+# AGENTS.md — {{ project_name }}
+
+{{ project_summary }}
+
+## 1. Repository Boundaries
+
+| Boundary | Rule |
+|---|---|
+| Protected branches | Do not commit directly to or force-mutate `{{ protected_branches }}`. |
+| Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
+| Git stash | Do not run mutating `git stash` commands; commit or keep changes explicitly. |
+| Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
+| Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
+| Live operations | Never assume that the user is unavailable or approves a live, production, physical, publish, or destructive action. Ask explicitly. |
+| Unknown confirmation | Treat unanswered confirmation as `unknown`, not as approval or completion. |
+| Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. Ask before replacing names, paths, emails, author metadata, secrets, or private addresses. |
+{% if chat_language != 'inherit' %}| Chat language | Respond to the user in `{{ chat_language }}`; keep code, identifiers, CLI logs, and machine instructions in English. |
+{% endif %}{% if docs_language != 'en' %}| Documentation language | Write human-facing docs (`README.md`, `docs/**/*.md`) in `{{ docs_language }}` per `.github/instructions/documentation.instructions.md`; keep machine instructions in English. |
+{% endif %}{% if stack_iac %}| IaC safety | Never run `terraform destroy` or `terraform apply -auto-approve` from agent sessions. |
+{% endif %}
+{% if workflow_mode == 'learn' %}## 2. Learning Workflow (`learn` Mode)
+
+- Teach the learner to solve the task. Do not silently complete learner exercises or claim understanding on their behalf.
+- Give a short explanation, one practical exercise, and observable acceptance checks. Use the selected course outline in `docs/learning/README.md`.
+- Offer hints in stages: concept, diagnostic direction, then a small analogous example. Do not reveal the full solution unless the learner explicitly asks after trying.
+- Run available deterministic checks and report exact outcomes. If no executable checker exists, use explicit review criteria and state that the check is manual.
+- Ask the learner to explain their approach in their own words before marking a lesson complete.
+- Treat destructive Git exercises as sandbox-only. Do not run destructive Git commands in the course repository.
+- Never claim that these prompt rules mechanically prevent the agent from editing learner files; no anti-spoiler hook is enabled by this mode.
+- Learning plans require `use_sharded_roadmap=true`. If `.github/harness.toml` has no `[plans.roadmap]` section, stop course setup and tell the learner to enable the roadmap with `copier update -d use_sharded_roadmap=true`.
+
+| Action | Skill |
+|---|---|
+| Create a learning plan | `.github/skills/learn-init/SKILL.md` |
+| Start the next lesson | `.github/skills/lab/SKILL.md` |
+| Request a staged hint | `.github/skills/hint/SKILL.md` |
+| Check work and understanding | `.github/skills/check/SKILL.md` |
+{% else %}## 2. Planning Workflow (`{{ workflow_mode }}` Mode)
+
+{% if workflow_mode == 'lite' %}| Request Size | Required Action |
+|---|---|
+| **Micro (`<= 2` files, clear behavior)** | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run fast gates. Create zero `docs/` files. |
+| **Feature (`> 2` files or UX edge cases)** | Ask at most 2–3 closed clarifying questions, create **one** `1-Card Spec` in `docs/tasks/<ID>.md` (`agent-ctl plan new "<title>"`), confirm, then implement. |
+| **Technical choice (library / storage / boundary)** | Append **1 row** to `docs/decisions.md` instead of creating separate ADR files. |
+| **High-risk change (auth / migration / public API)** | Flag the risk in 2 lines and ask whether to write a focused technical RFC before coding. |
+{% else %}- Separate user-facing product requirements (`PRD`) from technical architecture proposals (`RFC` via `.github/skills/prd-to-rfc/SKILL.md`).
+- Decompose accepted RFCs into independent task cards before multi-file implementation.
+{% endif %}
+{% endif %}
+{% if use_sharded_roadmap %}## 3. Parallel Roadmap Commands (`agent-ctl`)
+
+Active work is tracked in sharded task cards under `docs/tasks/<ID>.md` and indexed into `docs/roadmap.md` (`<= 25 KB`). Live cross-worktree claims live in `$GIT_COMMON_DIR/agent-claims.json` (untracked).
+
+| Action | Command |
+|---|---|
+| Scaffold a new task card | `agent-ctl plan new "<title>" --priority P1 --sync` |
+| Check ready tasks & claims | `agent-ctl plan status --ready` |
+| Claim a task across worktrees | `agent-ctl plan claim <ID> --note "<slice>"` |
+| Record live check progress | `agent-ctl plan progress <ID> --check "<gate passed>"` |
+| Release a claim | `agent-ctl plan release <ID>` |
+| Validate task cards & budget | `agent-ctl plan validate` |
+| Regenerate `docs/roadmap.md` | `agent-ctl plan sync` |
+
+- If you add or update a task, edit only `docs/tasks/<ID>.md`.
+- Do not hand-edit the generated table inside `docs/roadmap.md`; `.githooks/pre-commit` syncs it automatically on commit.
+- If `docs/roadmap.md` approaches `25 KB`, move completed task details to `docs/archive/`.
+
+## 4. Fast Preflight Gates
+{% else %}## 3. Fast Preflight Gates
+{% endif %}
+Before finishing any code change, run the repository fast gates script:
+
+- Windows (PowerShell): `.\scripts\Invoke-FastGates.ps1`
+- Linux / macOS: `sh ./scripts/fast-gates.sh`
+
+When a change transforms data or configuration, run an offline round-trip test when a bidirectional format exists.
+For a live or physical operation, record the baseline, change one value, verify the real read-back, and restore the baseline.
+Never report optimistic state, an echo, or an unanswered wait as completed confirmation.
+Before commit or publish, run `agent-ctl privacy scan --staged`.
+When the work reveals a repeatable mistake, record it with `agent-ctl lesson add`.
+
+{% if use_sharded_roadmap %}## 5. Scoped Instructions and Skills
+{% else %}## 4. Scoped Instructions and Skills
+{% endif %}
+| Scope | Artifact |
+|---|---|
+{% if workflow_mode == 'lite' %}| Adaptive task triage (`1-Card Spec`) | `.github/skills/task/SKILL.md` |
+| Technical decision log | `docs/decisions.md` |
+{% elif workflow_mode == 'learn' %}| Learning plan | `.github/skills/learn-init/SKILL.md` |
+| Practical lesson | `.github/skills/lab/SKILL.md` |
+| Staged hint | `.github/skills/hint/SKILL.md` |
+| Knowledge check | `.github/skills/check/SKILL.md` |
+| Technical decision log | `docs/decisions.md` |
+{% else %}| Feature / RFC breakdown | `.github/skills/prd-to-rfc/SKILL.md` |
+{% endif %}{% if include_starter_examples %}| Agent quickstart & sample prompts | `docs/QUICKSTART-AGENT.md` |
+{% endif %}{% if docs_language != 'en' %}| Human-facing docs (`{{ docs_language }}`) | `.github/instructions/documentation.instructions.md` |
+{% endif %}{% if stack_kotlin != 'none' %}| Kotlin (`{{ stack_kotlin }}`) rules | `.github/instructions/kotlin.instructions.md` |
+| Kotlin verification | `.github/skills/verify-kotlin/SKILL.md` |
+{% endif %}{% if stack_rust %}| Rust rules | `.github/instructions/rust.instructions.md` |
+| Rust verification | `.github/skills/verify-rust/SKILL.md` |
+{% endif %}{% if stack_python %}| Python rules | `.github/instructions/python.instructions.md` |
+| Python verification | `.github/skills/verify-python/SKILL.md` |
+{% endif %}{% if stack_iac %}| IaC / Config rules | `.github/instructions/iac.instructions.md` |
+| IaC verification | `.github/skills/verify-iac/SKILL.md` |
+{% endif %}{% if stack_ts %}| TypeScript / Web rules | `.github/instructions/typescript.instructions.md` |
+| TypeScript verification | `.github/skills/verify-ts/SKILL.md` |
+{% endif %}{% if has_ui %}| UI mockup -> PRD | `.github/skills/stitch-mockup-to-prd/SKILL.md` |
+| UI onion-skin bench | `scripts/New-UiAcceptanceBench.ps1` |
+{% endif %}

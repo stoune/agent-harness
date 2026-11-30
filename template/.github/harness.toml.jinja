@@ -1,0 +1,42 @@
+[project]
+name = "{{ project_name }}"
+use_sharded_roadmap = {{ "true" if use_sharded_roadmap else "false" }}
+index_budget_bytes = 25600
+{% if use_sharded_roadmap %}
+[plans.roadmap]
+index = "docs/roadmap.md"
+tasks_dir = "docs/tasks"
+{% endif %}
+[guardrails]
+protected_branches = [{% for b in protected_branches.split(',') %}"{{ b.strip() }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+allow_git_remote = false
+allow_git_remote_env = "AGENT_ALLOW_GIT_REMOTE"
+skip_hooks_env = "AGENT_SKIP_HOOKS"
+skip_lf_prefixes = []
+deny_patterns = []
+approval_required_env = "AGENT_APPROVED_LIVE_OPERATION"
+
+[[guardrails.approval_rules]]
+pattern = '(?i)\b(?:git\s+push|gh\s+(?:pr|release)\s+(?:create|publish)|copier\s+update)\b'
+reason = "Remote publication or template update requires explicit user approval."
+
+[[guardrails.approval_rules]]
+pattern = '(?i)\b(?:physical\s+action|live\s+(?:write|deploy|operation)|power[- ]?cycle|re[- ]?pair|restart\s+(?:device|add-?on|service|server)|deploy\s+to\s+(?:live|production)|publish\s+(?:to|from)?\s*(?:github|release|production))\b'
+reason = "A live, physical, or production operation requires explicit user approval."
+{% if stack_iac %}
+[[guardrails.deny_rules]]
+pattern = '(?i)^\s*(?:[\w./\\:-]+[\\/])?(?:terraform|tofu)(?:\.exe)?(?:\s+-chdir=\S+)*\s+destroy\b'
+reason = "`terraform/tofu destroy` is blocked by IaC harness policy; run destructive operations manually."
+
+[[guardrails.deny_rules]]
+pattern = '(?i)^\s*(?:[\w./\\:-]+[\\/])?(?:terraform|tofu)(?:\.exe)?(?:\s+-chdir=\S+)*\s+apply\b[^\r\n]*?-auto-approve\b'
+reason = "`terraform/tofu apply -auto-approve` is blocked by IaC harness policy; require explicit plan review."
+
+[[guardrails.deny_rules]]
+pattern = '(?i)^\s*(?:[\w./\\:-]+[\\/])?terragrunt(?:\.exe)?\b[^\r\n]*?\bdestroy\b'
+reason = "`terragrunt destroy` is blocked by IaC harness policy."
+
+[[guardrails.deny_rules]]
+pattern = '(?i)^\s*(?:[\w./\\:-]+[\\/])?terragrunt(?:\.exe)?\b[^\r\n]*?--terragrunt-non-interactive\b'
+reason = "Unattended `terragrunt --terragrunt-non-interactive` mutations are blocked by IaC harness policy."
+{% endif %}

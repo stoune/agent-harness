@@ -1,0 +1,17 @@
+---
+name: check
+description: Check the learner's exercise and understanding before recording lesson completion.
+---
+
+# Skill: Check a Lesson
+
+Use this skill after the learner attempts a lesson.
+
+1. Read `.github/harness.toml` and the task card. If `[plans.roadmap]` is absent, stop and tell the learner to enable it with `copier update -d use_sharded_roadmap=true`.
+2. Read the exercise's stated acceptance checks.
+3. Run only the checks documented for this lesson. Do not invent hidden tests or install dependencies.
+4. Report each check as passed, failed, or not run. Include the exact command and useful failure output.
+5. Review the learner's work against the stated criteria. Do not rewrite it as part of assessment.
+6. Ask two short questions about the learner's reasoning. Accept an explanation in the learner's own words; correct misunderstandings with a concise explanation.
+7. If any check fails or an important concept is unclear, record what to retry and keep the lesson open.
+8. Mark a lesson complete only after checks pass and the learner answers the questions. Record the evidence in the task card and sync the roadmap with `agent-ctl plan sync`.

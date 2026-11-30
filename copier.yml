@@ -1,0 +1,136 @@
+_min_copier_version: "9.0.0"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_templates_suffix: .jinja
+
+project_name:
+  type: str
+  help: Short repository or project identifier.
+  default: "{{ _copier_conf.dst_path.name }}"
+
+project_summary:
+  type: str
+  help: One-line English description of the repository purpose.
+  default: "Software project configured with Agentic Development Harness."
+
+agent_targets:
+  type: str
+  help: Comma-separated agent targets (github, claude, codex, antigravity, opencode) or all; names are case-insensitive.
+  default: github
+
+chat_language:
+  type: str
+  help: Language for interactive agent chat responses ('inherit' defers to global user profile; e.g. 'en', 'uk', 'de').
+  default: inherit
+
+docs_language:
+  type: str
+  help: Primary language for human-facing documentation ('en' for English, 'uk' for Ukrainian Structural STE-UA, or another ISO code).
+  default: en
+
+workflow_mode:
+  type: str
+  help: Workflow ('lite' uses adaptive task triage; 'standard' uses PRD -> RFC; 'learn' enables guided beginner learning).
+  choices:
+    - lite
+    - standard
+    - learn
+  default: lite
+
+learn_git:
+  type: bool
+  help: Generate the beginner Git course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+learn_docker:
+  type: bool
+  help: Generate the beginner Docker course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+learn_c:
+  type: bool
+  help: Generate the beginner C course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+learn_python:
+  type: bool
+  help: Generate the beginner Python course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+learn_rust:
+  type: bool
+  help: Generate the beginner Rust course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+learn_zig:
+  type: bool
+  help: Generate the beginner Zig course outline.
+  default: false
+  when: "{{ workflow_mode == 'learn' }}"
+
+include_starter_examples:
+  type: bool
+  help: Generate stack-tailored starter examples (realistic T-001 spec card, pre-filled decisions rows, and docs/QUICKSTART-AGENT.md walkthrough).
+  default: true
+
+use_sharded_roadmap:
+  type: bool
+  help: Enable parallel-safe sharded roadmap (required by the learn workflow).
+  default: true
+  when: "{{ workflow_mode != 'learn' }}"
+
+protected_branches:
+  type: str
+  help: Comma-separated Git branches protected against direct switches and force mutations.
+  default: "main, master"
+
+stack_kotlin:
+  type: str
+  help: Kotlin capability pack variant.
+  choices:
+    - none
+    - jvm
+    - android
+  default: none
+
+kotlin_base_package:
+  type: str
+  help: Base Kotlin package for architectural Konsist rules.
+  default: "com.example.app"
+  when: "{{ stack_kotlin != 'none' }}"
+
+stack_rust:
+  type: bool
+  help: Enable Rust capability pack (clippy, rustfmt, cargo-deny, cargo-modules).
+  default: false
+
+stack_python:
+  type: bool
+  help: Enable Python capability pack (uv, ruff, mypy, tach module boundaries).
+  default: false
+
+python_src_root:
+  type: str
+  help: Primary Python source root directory for tach.toml.
+  default: "src"
+  when: "{{ stack_python }}"
+
+stack_iac:
+  type: bool
+  help: Enable IaC capability pack (Terraform/Terragrunt/YAML gates and destructive-command blocks).
+  default: false
+
+stack_ts:
+  type: bool
+  help: Enable TypeScript/Web capability pack (Biome, tsc, dependency-cruiser).
+  default: false
+
+has_ui:
+  type: bool
+  help: Enable UI workflow pack (stitch-mockup-to-prd skill and standalone onion-skin HTML acceptance bench).
+  default: false

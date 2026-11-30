@@ -1,0 +1,121 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $RepoRoot
+try {
+    if (Test-Path '.git') {
+        $currentHooks = git config --get core.hooksPath 2>$null
+        if ($currentHooks -ne '.githooks') {
+            git config core.hooksPath .githooks
+        }
+    }
+
+    if (Get-Command agent-ctl -ErrorAction SilentlyContinue) {
+        $lfOut = & agent-ctl hook normalize-lf --worktree
+        if ($LASTEXITCODE -ne 0) { throw "agent-ctl normalize-lf failed ($LASTEXITCODE)" }
+        $privacyOut = & agent-ctl privacy scan
+        if ($LASTEXITCODE -ne 0) {
+            if ($privacyOut) { Write-Error ($privacyOut -join "`n") }
+            exit $LASTEXITCODE
+        }
+{% if use_sharded_roadmap %}        $valOut = & agent-ctl plan validate
+        if ($LASTEXITCODE -ne 0) {
+            if ($valOut) { Write-Error ($valOut -join "`n") }
+            exit $LASTEXITCODE
+        }
+        $syncOut = & agent-ctl plan sync --check
+        if ($LASTEXITCODE -ne 0) {
+            if ($syncOut) { Write-Error ($syncOut -join "`n") }
+            exit $LASTEXITCODE
+        }
+{% endif %}    } else {
+        throw 'agent-ctl executable was not found in PATH.'
+    }
+{% if stack_kotlin != 'none' %}
+    if (Test-Path '.\gradlew.bat') {
+        & .\gradlew.bat detekt --console=plain -q
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } elseif (Test-Path './gradlew') {
+        & ./gradlew detekt --console=plain -q
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+{% endif %}{% if stack_rust %}
+    if (Test-Path '.\Cargo.toml') {
+        & cargo fmt --all -- --check
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        & cargo clippy --workspace --all-targets --locked -- -D warnings
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        if (Get-Command cargo-deny -ErrorAction SilentlyContinue) {
+            & cargo deny check licenses bans sources
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        if (Get-Command cargo-modules -ErrorAction SilentlyContinue) {
+            $null = & cargo modules dependencies --no-externs --no-sysroot --no-fns --no-traits --no-types
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+    }
+{% endif %}{% if stack_python %}
+    if (Test-Path '.\pyproject.toml') {
+        & uv run --locked ruff check --quiet
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        & uv run --locked ruff format --check --quiet
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        if (Test-Path '.\tach.toml') {
+            if (Get-Command tach -ErrorAction SilentlyContinue) {
+                & tach check
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                & tach check-external
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+        }
+        & uv run --locked mypy . --no-error-summary 2>$null
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+{% endif %}{% if stack_iac %}
+    $hasTf = $null -ne (Get-ChildItem -Path . -Filter '*.tf' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($hasTf -and (Get-Command terraform -ErrorAction SilentlyContinue)) {
+        & terraform fmt -check -recursive
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($hasTf -and (Get-Command tflint -ErrorAction SilentlyContinue)) {
+        & tflint --recursive
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if (Get-Command yamllint -ErrorAction SilentlyContinue) {
+        $hasYaml = $null -ne (Get-ChildItem -Path . -Include '*.yml', '*.yaml' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($hasYaml) {
+            & yamllint -s .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+    }
+    if ($hasTf -and (Get-Command trivy -ErrorAction SilentlyContinue)) {
+        & trivy config --quiet --exit-code 1 .
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+{% endif %}{% if stack_ts %}
+    if (Test-Path '.\package.json') {
+        if ((Test-Path '.\biome.json') -or (Test-Path '.\biome.jsonc')) {
+            & npx --no-install biome check .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        if (Test-Path '.\tsconfig.json') {
+            & npx --no-install tsc --noEmit
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        if ((Test-Path '.\.dependency-cruiser.cjs') -and (Test-Path '.\node_modules\.bin\depcruise')) {
+            & npx --no-install depcruise --config .dependency-cruiser.cjs .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+    }
+{% endif %}
+} finally {
+    Pop-Location
+}

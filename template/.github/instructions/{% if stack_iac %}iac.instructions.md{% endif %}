@@ -1,0 +1,22 @@
+---
+applyTo: "**/*.tf,**/*.tfvars,**/*.hcl,**/*.yml,**/*.yaml"
+---
+
+# Infrastructure as Code (IaC) Rules
+
+## Safety and Determinism
+
+| Rule | Requirement |
+|---|---|
+| Destructive actions | Never execute `terraform destroy`, `tofu destroy`, `terragrunt destroy`, or `apply -auto-approve`. |
+| Provider versions | Pin exact or pessimistic (`~>`) provider and module versions in `versions.tf`. |
+| Secrets | Never hardcode tokens, passwords, or private keys in `.tf`, `.tfvars`, `.hcl`, or YAML; reference secret managers or `sensitive = true` variables. |
+| Tags and naming | Apply consistent resource naming and ownership tags across all managed resources. |
+
+## Verification Order
+
+1. `terraform fmt -check -recursive`
+2. `terraform validate` (in initialized non-remote backend mode: `terraform init -backend=false`)
+3. `tflint --recursive` (when installed)
+4. `yamllint -s .` (for YAML configurations)
+5. `trivy config --exit-code 1 .` (for security misconfiguration scanning)

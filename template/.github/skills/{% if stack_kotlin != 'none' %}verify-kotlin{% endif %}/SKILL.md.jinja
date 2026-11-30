@@ -1,0 +1,17 @@
+---
+name: verify-kotlin
+description: Run targeted Kotlin/Gradle static analysis, architectural Konsist checks, and unit tests.
+---
+
+# Skill: Verify Kotlin ({{ stack_kotlin }})
+
+## Execution Order
+
+1. Run fast static analysis first:
+   - Windows: `.\gradlew.bat detekt --console=plain -q`
+   - Linux / macOS: `./gradlew detekt --console=plain -q`
+2. Run the smallest unit test selector covering changed classes:
+{% if stack_kotlin == 'android' %}   - `./gradlew testDebugUnitTest --tests "{{ kotlin_base_package }}.*Test" --console=plain`
+{% else %}   - `./gradlew test --tests "{{ kotlin_base_package }}.*Test" --console=plain`
+{% endif %}3. If package imports, DI wiring, or module boundaries changed, run the Konsist architecture suite (`ArchitectureKonsistTest`).
+4. Run `.\scripts\Invoke-FastGates.ps1` (or `./scripts/fast-gates.sh`) before completing the task.

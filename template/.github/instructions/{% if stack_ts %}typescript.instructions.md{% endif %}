@@ -1,0 +1,21 @@
+---
+applyTo: "**/*.{ts,tsx}"
+---
+
+# TypeScript / Web Engineering Rules
+
+## Type Safety and Module Boundaries
+
+| Area | Rule |
+|---|---|
+| `any` and casts | Do not introduce `any` or unchecked `as unknown as T`; validate external payloads at I/O boundaries. |
+| Module graph | Avoid circular imports and upward layer imports; verify with `.dependency-cruiser.cjs`. |
+| Lint and format | Keep `biome check` and `tsc --noEmit` free of errors. |
+| State & effects | Isolate network/storage side effects from pure presentation components. |
+
+## Verification Order
+
+1. `npx --no-install biome check .` (when Biome is configured)
+2. `npx --no-install tsc --noEmit`
+3. `npx --no-install depcruise --config .dependency-cruiser.cjs .` (when `dependency-cruiser` is installed)
+4. Targeted unit/component tests for changed modules.

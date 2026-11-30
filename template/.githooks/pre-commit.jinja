@@ -1,0 +1,48 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+if command -v agent-ctl >/dev/null 2>&1; then
+  agent-ctl hook normalize-lf --staged
+  agent-ctl privacy scan --staged
+{% if use_sharded_roadmap %}  agent-ctl plan sync --from-index
+  agent-ctl plan validate >/dev/null
+{% endif %}else
+  echo "WARN: agent-ctl not found in PATH; install agent-ctl for LF normalization and roadmap sync." >&2
+fi
+{% if stack_kotlin != 'none' %}
+if [ -f "./gradlew" ]; then
+  if git diff --cached --name-only | grep -Eq '\.(kt|kts)$'; then
+    chmod +x ./gradlew 2>/dev/null || true
+    ./gradlew detekt --console=plain -q
+  fi
+fi
+{% endif %}{% if stack_rust %}
+if [ -f "./Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+  if git diff --cached --name-only | grep -Eq '\.rs$'; then
+    cargo fmt --all -- --check
+  fi
+fi
+{% endif %}{% if stack_python %}
+if [ -f "./pyproject.toml" ] && command -v uv >/dev/null 2>&1; then
+  if git diff --cached --name-only | grep -Eq '\.py$'; then
+    uv run --locked ruff check --quiet
+    uv run --locked ruff format --check --quiet
+  fi
+fi
+{% endif %}{% if stack_iac %}
+if command -v terraform >/dev/null 2>&1; then
+  if git diff --cached --name-only | grep -Eq '\.(tf|tfvars)$'; then
+    terraform fmt -check -recursive
+  fi
+fi
+{% endif %}{% if stack_ts %}
+if [ -f "./package.json" ] && command -v npx >/dev/null 2>&1; then
+  if git diff --cached --name-only | grep -Eq '\.(ts|tsx|js|jsx)$'; then
+    if [ -f "./biome.json" ] || [ -f "./biome.jsonc" ]; then
+      npx --no-install biome check .
+    fi
+  fi
+fi
+{% endif %}

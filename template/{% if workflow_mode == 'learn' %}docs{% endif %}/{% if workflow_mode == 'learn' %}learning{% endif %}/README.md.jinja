@@ -1,0 +1,151 @@
+{% if docs_language.lower().startswith('uk') %}# Навчальні треки
+
+Цей каталог містить короткі плани курсів. Використовуйте `/learn-init`, щоб узгодити послідовність уроків, `/lab` — для практики, `/hint` — для підказки, а `/check` — для перевірки. Кожен урок має завершуватися практичною роботою та поясненням учня; цей план сам по собі не запускає автогрейдер.
+{% else %}# Learning Tracks
+
+This catalog contains concise course outlines. Use `/learn-init` to agree on a lesson sequence, `/lab` to practice, `/hint` for progressive guidance, and `/check` for assessment. Each lesson combines practical work with a learner explanation; this outline does not itself run an autograder.
+{% endif %}
+
+{% if learn_git %}
+{% if docs_language.lower().startswith('uk') %}## Git: від щоденних змін до відновлення історії
+
+Перед початком: працюйте лише в окремому навчальному репозиторії. Не виконуйте експерименти з переписуванням історії в репозиторії проєкту.
+
+1. **Модель Git:** робоча тека, staging area, коміт. Практика: зробіть два невеликі коміти; перевірка: поясніть різницю між `git diff` і `git diff --staged`.
+2. **Історія:** `git log`, `git show`, `git blame`. Практика: знайдіть, який коміт змінив рядок; перевірка: назвіть команду, якою підтвердили висновок.
+3. **Гілки:** створення, перемикання та злиття. Практика: виконайте зміну у гілці й злийте її; перевірка: поясніть, що означає merge commit.
+4. **Конфлікти:** маркери конфлікту та ручне злиття. Практика: розв'яжіть підготовлений конфлікт; перевірка: покажіть, як переконалися, що маркерів не лишилося.
+5. **Відновлення:** reflog і безпечне повернення коміту. Практика: відновіть навмисно від'єднану гілку в пісочниці; перевірка: поясніть, чому reflog допоміг.
+6. **Підготовка змін:** інтерактивне впорядкування комітів у пісочниці. Практика: підготуйте коротку історію для review; перевірка: порівняйте ризики `rebase` та `merge`.
+{% else %}## Git: from daily changes to history recovery
+
+Before starting: work only in a separate training repository. Do not rewrite history in the project repository.
+
+1. **Git's model:** working tree, staging area, commit. Practice: make two small commits. Check: explain the difference between `git diff` and `git diff --staged`.
+2. **History:** `git log`, `git show`, `git blame`. Practice: find which commit changed a line. Check: name the command that confirmed your conclusion.
+3. **Branches:** create, switch, and merge. Practice: make a change on a branch and merge it. Check: explain what a merge commit represents.
+4. **Conflicts:** conflict markers and manual resolution. Practice: resolve a prepared conflict. Check: show how you verified no markers remain.
+5. **Recovery:** reflog and safe commit recovery. Practice: recover a deliberately detached branch in a sandbox. Check: explain why reflog helped.
+6. **Preparing changes:** interactive commit cleanup in a sandbox. Practice: prepare a short reviewable history. Check: compare the risks of `rebase` and `merge`.
+{% endif %}
+{% endif %}
+
+{% if learn_docker %}
+{% if docs_language.lower().startswith('uk') %}## Docker: образи, контейнери та Compose
+
+Використовуйте лише локальні навчальні контейнери. Не використовуйте `--privileged`, монтування системних каталогів або справжні облікові дані.
+
+1. **Образ і контейнер:** запустіть готовий локальний образ; перевірте стан і логи; поясніть різницю між образом та контейнером.
+2. **Порти й процеси:** зберіть мінімальний сервіс і відкрийте порт; перевірте доступність; поясніть, чому сервіс у контейнері має слухати `0.0.0.0`.
+3. **Dockerfile:** створіть образ із передбачуваним контекстом збірки; перевірте результат; поясніть порядок інструкцій і кешування шарів.
+4. **Зменшення образу:** порівняйте базовий та оптимізований образ; перевірте розмір і користувача процесу; поясніть роль multi-stage build.
+5. **Зберігання даних:** використайте named volume; перевірте дані після перезапуску контейнера; поясніть різницю між volume та файловою системою контейнера.
+6. **Compose і діагностика:** запустіть локальний сервіс із healthcheck; діагностуйте навмисно зламану конфігурацію; поясніть, як логи та стан звузили пошук.
+{% else %}## Docker: images, containers, and Compose
+
+Use local training containers only. Do not use `--privileged`, mount system directories, or use real credentials.
+
+1. **Image and container:** run a provided local image; inspect state and logs; explain the difference between an image and a container.
+2. **Ports and processes:** build a minimal service and publish a port; verify access; explain why a container service must listen on `0.0.0.0`.
+3. **Dockerfile:** build an image with a predictable build context; verify the result; explain instruction order and layer caching.
+4. **Image reduction:** compare a baseline and optimized image; check size and process user; explain the role of a multi-stage build.
+5. **Persistent data:** use a named volume; verify data after restarting a container; explain the difference between a volume and a container filesystem.
+6. **Compose and diagnosis:** run a local service with a healthcheck; diagnose a deliberately broken configuration; explain how logs and state narrowed the search.
+{% endif %}
+{% endif %}
+
+{% if learn_c %}
+{% if docs_language.lower().startswith('uk') %}## C: від компіляції до керування пам'яттю
+
+Перед початком: використовуйте тестові дані. Запускайте зразки з санітайзерами лише локально або в ізольованому середовищі.
+
+1. **Компіляція:** препроцесор, компілятор, лінкер. Практика: зберіть програму з кількох файлів; перевірка: поясніть compile та link errors.
+2. **Типи й керування потоком:** функції, умови, цикли. Практика: напишіть перевірку вхідних даних; перевірка: покрийте нульове та граничне значення.
+3. **Масиви й рядки:** межі та нуль-термінатор. Практика: обробіть рядок без виходу за межі; перевірка: поясніть, як визначили потрібний розмір буфера.
+4. **Вказівники й структури:** адреси, параметри-вказівники та `struct`. Практика: реалізуйте малу операцію над записом; перевірка: поясніть володіння даними.
+5. **Динамічна пам'ять:** `malloc`, `free`, помилки виділення. Практика: звільніть ресурси на всіх шляхах; перевірка: перевірте нульовий результат виділення та витоки.
+6. **Діагностика й мініпроєкт:** компіляторні попередження, тести та доступні санітайзери. Практика: виправте малий дефект; перевірка: обґрунтуйте граничні тести.
+{% else %}## C: from compilation to memory management
+
+Use test data. Run sanitizer examples locally or in an isolated environment.
+
+1. **Compilation:** preprocessor, compiler, linker. Practice: build a multi-file program. Check: explain compile and link errors.
+2. **Types and control flow:** functions, conditions, loops. Practice: validate input. Check: cover zero and boundary values.
+3. **Arrays and strings:** bounds and null terminators. Practice: process a string without going out of bounds. Check: explain how you chose the buffer size.
+4. **Pointers and structs:** addresses, pointer parameters, and `struct`. Practice: implement a small record operation. Check: explain data ownership.
+5. **Dynamic memory:** `malloc`, `free`, allocation failures. Practice: release resources on every path. Check: handle allocation failure and check for leaks.
+6. **Diagnosis and mini-project:** compiler warnings, tests, and available sanitizers. Practice: fix a small defect. Check: justify your boundary tests.
+{% endif %}
+{% endif %}
+
+{% if learn_python %}
+{% if docs_language.lower().startswith('uk') %}## Python: базовий синтаксис, дані й тести
+
+Працюйте у локальному навчальному середовищі. Не встановлюйте глобальні пакети без потреби.
+
+1. **Значення й вирази:** числа, рядки, булеві значення. Практика: конвертер одиниць; перевірка: опрацюйте некоректний ввід.
+2. **Колекції й цикли:** списки, словники, ітерація. Практика: підрахуйте частоти слів; перевірка: поясніть обробку порожньої колекції.
+3. **Функції:** параметри, повернення, межі відповідальності. Практика: розбийте задачу на функції; перевірка: назвіть вхід і вихід кожної.
+4. **Файли й помилки:** контекстні менеджери та винятки. Практика: безпечно прочитайте файл; перевірка: поясніть, що відбувається, коли файл відсутній.
+5. **Модулі й тести:** імпорти та unit-тести. Практика: додайте тести для граничних випадків; перевірка: наведіть приклад тесту, що ловить регресію.
+6. **Мініпроєкт:** CLI-утиліта з аргументами та документацією. Перевірка: запустіть тести й поясніть одне прийняте рішення.
+{% else %}## Python: syntax, data, and tests
+
+Use a local learning environment. Avoid installing global packages unless required.
+
+1. **Values and expressions:** numbers, strings, booleans. Practice: build a unit converter. Check: handle invalid input.
+2. **Collections and loops:** lists, dictionaries, iteration. Practice: count word frequencies. Check: explain how an empty collection is handled.
+3. **Functions:** parameters, return values, responsibility boundaries. Practice: decompose a task into functions. Check: name each function's inputs and outputs.
+4. **Files and errors:** context managers and exceptions. Practice: read a file safely. Check: explain what happens when the file is missing.
+5. **Modules and tests:** imports and unit tests. Practice: add boundary tests. Check: give an example of a test that catches a regression.
+6. **Mini-project:** a documented CLI tool with arguments. Check: run the tests and explain one design decision.
+{% endif %}
+{% endif %}
+
+{% if learn_rust %}
+{% if docs_language.lower().startswith('uk') %}## Rust: власність, типи та надійні CLI-програми
+
+Використовуйте стабільний Rust toolchain і невеликі приклади; не додавайте залежності без пояснення їхньої ролі.
+
+1. **Cargo та типи:** створення crate, функції, типи. Практика: напишіть маленький обчислювач; перевірка: поясніть діагностику компілятора.
+2. **Ownership і borrowing:** переміщення та позичання. Практика: передайте дані кільком функціям без зайвого клонування; перевірка: поясніть, хто володіє значенням.
+3. **Колекції й `String`:** `Vec`, `String`, зрізи. Практика: обробіть список рядків; перевірка: поясніть різницю між `String` і `&str`.
+4. **`Option` і `Result`:** явна обробка відсутності та помилок. Практика: розберіть некоректний ввід; перевірка: покажіть, де помилка перетворюється на повідомлення.
+5. **Тести та модулі:** unit-тести, межі модулів. Практика: додайте тести для парсера; перевірка: запустіть `cargo test` і поясніть крайовий тест.
+6. **Мініпроєкт:** CLI з аргументами й коректними кодами завершення. Перевірка: `cargo fmt --check`, `cargo test`, `cargo clippy -- -D warnings`.
+{% else %}## Rust: ownership, types, and reliable CLI programs
+
+Use the stable Rust toolchain and small examples. Explain the role of each dependency before adding it.
+
+1. **Cargo and types:** create a crate, functions, and types. Practice: write a small calculator. Check: explain compiler diagnostics.
+2. **Ownership and borrowing:** moves and borrows. Practice: pass data through functions without unnecessary cloning. Check: explain who owns each value.
+3. **Collections and `String`:** `Vec`, `String`, and slices. Practice: process a list of strings. Check: explain the difference between `String` and `&str`.
+4. **`Option` and `Result`:** explicit missing values and errors. Practice: parse invalid input. Check: show where an error becomes a user-facing message.
+5. **Tests and modules:** unit tests and module boundaries. Practice: test a parser. Check: run `cargo test` and explain one boundary case.
+6. **Mini-project:** a CLI with arguments and exit codes. Check: run `cargo fmt --check`, `cargo test`, and `cargo clippy -- -D warnings`.
+{% endif %}
+{% endif %}
+
+{% if learn_zig %}
+{% if docs_language.lower().startswith('uk') %}## Zig: компіляція, явні помилки й алокація
+
+Використовуйте встановлену стабільну версію Zig. Перевіряйте команду та API відповідно до версії toolchain.
+
+1. **Компіляція й `zig build-exe`:** зберіть програму та запустіть її; перевірка: прочитайте повідомлення компілятора.
+2. **Типи й керування потоком:** функції, зрізи, цикли. Практика: обробіть послідовність чисел; перевірка: поясніть межі зрізу.
+3. **Обробка помилок:** error unions та `try`/`catch`. Практика: розберіть некоректне значення; перевірка: опишіть шлях помилки.
+4. **Алокатори:** передавання алокатора та звільнення пам'яті. Практика: створіть тимчасовий список; перевірка: назвіть власника і момент звільнення.
+5. **Тести:** вбудовані тести та `zig test`. Практика: покрийте граничні значення; перевірка: продемонструйте один тест, що падає до виправлення.
+6. **Мініпроєкт:** невеликий CLI з перевіркою аргументів. Перевірка: зберіть і запустіть тести відповідно до версії Zig, пояснивши поведінку помилки.
+{% else %}## Zig: compilation, explicit errors, and allocation
+
+Use the installed stable Zig version. Verify commands and APIs against the installed toolchain version.
+
+1. **Compilation and `zig build-exe`:** build and run a program. Check: read a compiler diagnostic.
+2. **Types and control flow:** functions, slices, loops. Practice: process a sequence of numbers. Check: explain slice bounds.
+3. **Error handling:** error unions and `try`/`catch`. Practice: parse an invalid value. Check: describe the error path.
+4. **Allocators:** pass an allocator and release memory. Practice: create a temporary list. Check: identify its owner and release point.
+5. **Tests:** embedded tests and `zig test`. Practice: cover boundary values. Check: show one test that fails before the fix.
+6. **Mini-project:** a small CLI with argument validation. Check: build and run tests for the installed Zig version; explain its error behavior.
+{% endif %}
+{% endif %}

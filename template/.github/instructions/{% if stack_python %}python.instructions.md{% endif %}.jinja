@@ -1,0 +1,22 @@
+---
+applyTo: "**/*.py"
+---
+
+# Python Engineering Rules
+
+## Tooling and Boundaries
+
+| Area | Rule |
+|---|---|
+| Environment | Run Python tools strictly via `uv run --locked ...`; do not invoke bare global `pip` or `python`. |
+| Type annotations | Annotate all public function signatures and data models; keep `mypy` clean. |
+| Module boundaries | Respect package layers declared in `tach.toml` (`{{ python_src_root }}`); run `tach check` and `tach check-external` after adding imports. |
+| Formatting / Lints | Keep `ruff check` and `ruff format --check` at zero diagnostics. |
+
+## Verification Order
+
+1. `uv run --locked ruff check`
+2. `uv run --locked ruff format --check`
+3. `tach check` and `tach check-external`
+4. `uv run --locked mypy .`
+5. Targeted `uv run --locked pytest <test_file>::<test_name>`

@@ -1,0 +1,25 @@
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: 'no-circular',
+      severity: 'error',
+      comment: 'Circular dependencies break modular reasoning and tree-shaking.',
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: 'domain-does-not-depend-on-ui-or-infra',
+      severity: 'error',
+      comment: 'Domain modules must stay independent of UI and infrastructure adapters.',
+      from: { path: '^src/domain/' },
+      to: { path: '^src/(ui|components|pages|app|infra|api)/' },
+    },
+  ],
+  options: {
+    doNotFollow: {
+      path: 'node_modules',
+    },
+    tsPreCompilationDeps: true,
+  },
+};

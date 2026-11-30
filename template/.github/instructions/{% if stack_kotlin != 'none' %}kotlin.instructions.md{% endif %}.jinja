@@ -1,0 +1,28 @@
+---
+applyTo: "**/*.kt,**/*.kts"
+---
+
+# Kotlin ({{ stack_kotlin | upper }}) Engineering Rules
+
+## Architecture and Layering
+
+| Layer | Allowed Dependencies | Forbidden Imports |
+|---|---|---|
+{% if stack_kotlin == 'android' %}| `domain` (`{{ kotlin_base_package }}.domain..`) | Kotlin stdlib, `kotlinx.coroutines` | `android.*`, `androidx.*`, `retrofit2.*`, `okhttp3.*`, `{{ kotlin_base_package }}.data..`, `{{ kotlin_base_package }}.ui..` |
+| `data` (`{{ kotlin_base_package }}.data..`) | `domain`, persistence/network SDKs | `androidx.compose.*`, `{{ kotlin_base_package }}.ui..` |
+| `ui` (`{{ kotlin_base_package }}.ui..`) | `domain`, Compose / ViewModel | Direct DAO, DTO, or `{{ kotlin_base_package }}.data..` implementations |
+{% else %}| `domain` (`{{ kotlin_base_package }}.domain..`) | Kotlin stdlib, `kotlinx.coroutines` | HTTP/DB frameworks, `{{ kotlin_base_package }}.infrastructure..`, `{{ kotlin_base_package }}.api..` |
+| `application` (`{{ kotlin_base_package }}.application..`) | `domain` | Concrete DB/HTTP adapters in `infrastructure` |
+| `infrastructure` / `api` | `domain`, `application`, I/O SDKs | Cyclic dependencies across feature vertical slices |
+{% endif %}
+- Enforce package layer boundaries with **Konsist** (`config/konsist/ArchitectureKonsistTest.kt`).
+- Model domain errors and state transitions with `sealed interface` or `value class`.
+- Do not use `!!`, raw `GlobalScope`, or swallowed `CancellationException`.
+- If catching `Throwable` or `Exception` in a coroutine, rethrow `CancellationException` immediately.
+{% if stack_kotlin == 'android' %}- Keep `@Composable` screen functions stateless: pass immutable `UiState` and event lambdas (`(UiEvent) -> Unit`).
+- Collect `StateFlow` in Compose with `collectAsStateWithLifecycle()`.
+{% endif %}
+## Verification Standards
+
+- Run static analysis via `./gradlew detekt --console=plain -q`.
+- For parsers, serializers, state reducers, and domain invariants, add **Kotest Property** (`checkAll` / `forAll`) tests alongside example-based unit tests.

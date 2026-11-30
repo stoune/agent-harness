@@ -1,0 +1,64 @@
+package {{ kotlin_base_package }}.architecture
+
+// Copy or include this template in your module's `src/test/kotlin/` once Konsist & Kotest Property
+// are added to test dependencies:
+//   testImplementation("com.lemonappdev:konsist:0.17.3")
+//   testImplementation("io.kotest:kotest-property:5.9.1")
+
+import com.lemonappdev.konsist.api.Konsist
+import com.lemonappdev.konsist.api.architecture.KoArchitectureCreator.assertArchitecture
+import com.lemonappdev.konsist.api.architecture.Layer
+import com.lemonappdev.konsist.api.verify.assertFalse
+import kotlin.test.Test
+
+class ArchitectureKonsistTest {
+
+    @Test
+    fun `clean architecture layers are respected`() {
+        Konsist
+            .scopeFromProject()
+            .assertArchitecture {
+                val domain = Layer("Domain", "{{ kotlin_base_package }}.domain..")
+{% if stack_kotlin == 'android' %}                val data = Layer("Data", "{{ kotlin_base_package }}.data..")
+                val ui = Layer("UI", "{{ kotlin_base_package }}.ui..")
+
+                domain.dependsOnNothing()
+                data.dependsOn(domain)
+                ui.dependsOn(domain)
+{% else %}                val application = Layer("Application", "{{ kotlin_base_package }}.application..")
+                val infrastructure = Layer("Infrastructure", "{{ kotlin_base_package }}.infrastructure..")
+                val api = Layer("Api", "{{ kotlin_base_package }}.api..")
+
+                domain.dependsOnNothing()
+                application.dependsOn(domain)
+                infrastructure.dependsOn(domain, application)
+                api.dependsOn(domain, application)
+{% endif %}            }
+    }
+{% if stack_kotlin == 'android' %}
+    @Test
+    fun `domain layer does not import android framework classes`() {
+        Konsist
+            .scopeFromPackage("{{ kotlin_base_package }}.domain..")
+            .imports
+            .assertFalse { import ->
+                import.name.startsWith("android.") || import.name.startsWith("androidx.")
+            }
+    }
+{% endif %}}
+
+/*
+Kotest Property quick template for domain invariants:
+
+import io.kotest.property.Arb
+import io.kotest.property.arbitrary.string
+import io.kotest.property.checkAll
+import kotlinx.coroutines.test.runTest
+
+@Test
+fun `roundtrip parser preserves normalized identifier`() = runTest {
+    checkAll(Arb.string(1..64)) { raw ->
+        // assert invariant holds for arbitrary inputs
+    }
+}
+*/

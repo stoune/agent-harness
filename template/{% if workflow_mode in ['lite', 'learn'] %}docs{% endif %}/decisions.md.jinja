@@ -1,0 +1,29 @@
+{% if docs_language.lower().startswith('uk') %}# Журнал технічних рішень — {{ project_name }}
+
+Компактна таблиця рішень. Коли в проєкті обирають бібліотеку, формат збереження, протокол або межу між модулями, агент додає **один короткий рядок** у таблицю нижче.
+
+| Дата | Рішення | Чому обрано | Що відхилили |
+|---|---|---|---|
+{% if include_starter_examples %}{% if workflow_mode == 'learn' %}| 2026-11-30 | Навчальний режим `learn` з явним вибором треків і поетапними підказками | Навчальні матеріали генеруються лише для вибраних тем; перевірки відділені від пояснень агента | Автоматичне розв'язання вправ агентом |
+{% else %}| 2026-01-01 | Режим планування `lite` (`1-Card Spec` + `/task`) | Мінімум документації: мікро-правки без файлів, середні фічі — в одній картці `docs/tasks/<ID>.md` | Повний конвеєр `PRD -> RFC -> ADR` на кожну задачу |
+{% endif %}
+{% if stack_kotlin != 'none' %}| 2026-01-01 | Перевірка шарів через `Konsist` + статичний аналіз `detekt` | Автоматично блокує імпорти UI/фреймворку у `domain` під час тестів | Ручний контроль архітектури лише на code review |
+{% endif %}{% if stack_rust %}| 2026-01-01 | Суворий `clippy -D warnings` + `cargo-deny` | Блокує регресії безпеки типів і небажані ліцензії залежностей локально | Перевірка ліцензій і попереджень лише перед релізом |
+{% endif %}{% if stack_python %}| 2026-01-01 | Керування середовищем через `uv` + межі модулів у `tach.toml` | Детермінований lockfile і автоматична заборона циклічних імпортів між пакетами | Неконтрольовані імпорти між шарами та ручний `venv` |
+{% endif %}{% if stack_iac %}| 2026-01-01 | Блокування `destroy` і `apply -auto-approve` у `preToolUse` | Фізично унеможливлює руйнівні зміни інфраструктури з агентної сесії | Покладання лише на текстові застереження в промпті |
+{% endif %}{% if stack_ts %}| 2026-01-01 | `Biome` + `tsc --noEmit` + `dependency-cruiser` | Швидкий єдиний лінтер/форматер і автоматичний контроль циклів імпортів | Розрізнені конфіги ESLint/Prettier без перевірки графа модулів |
+{% endif %}{% endif %}{% else %}# Architecture & Technical Decisions — {{ project_name }}
+
+Lightweight decision table. Whenever a library, storage format, protocol, or module boundary is chosen, append **one concise row** below.
+
+| Date | Decision | Rationale | Rejected Alternative |
+|---|---|---|---|
+{% if include_starter_examples %}{% if workflow_mode == 'learn' %}| 2026-11-30 | Use opt-in `learn` mode with selected tracks and staged hints | Generates learning materials only for selected topics and separates checks from agent explanations | Letting the agent solve exercises automatically |
+{% else %}| 2026-01-01 | Use `lite` workflow (`1-Card Spec` + `/task` triage) | Keeps small tasks zero-doc and medium features in a single `docs/tasks/<ID>.md` card | Mandatory `PRD -> RFC -> ADR` files for every change |
+{% endif %}
+{% if stack_kotlin != 'none' %}| 2026-01-01 | Enforce Clean Architecture layers with `Konsist` + `detekt` | Fails fast if `domain` imports UI or framework packages | Manual layer policing during code review |
+{% endif %}{% if stack_rust %}| 2026-01-01 | Enforce `clippy -D warnings` and `cargo-deny` locally | Prevents warning drift and unapproved transitive crate licenses | Ad-hoc lint cleanup before release |
+{% endif %}{% if stack_python %}| 2026-01-01 | Use `uv --locked` + `tach.toml` module boundaries | Guarantees reproducible runs and blocks cyclic/upward package imports | Unchecked cross-package imports and manual `pip` |
+{% endif %}{% if stack_iac %}| 2026-01-01 | Block `destroy` and `-auto-approve` via `preToolUse` hook | Mechanically prevents unattended state destruction from agent shells | Relying solely on prompt instructions |
+{% endif %}{% if stack_ts %}| 2026-01-01 | Enforce `Biome`, `tsc --noEmit`, and `dependency-cruiser` | Combines fast linting with strict cycle and layer verification | Unchecked circular imports across UI/domain folders |
+{% endif %}{% endif %}{% endif %}

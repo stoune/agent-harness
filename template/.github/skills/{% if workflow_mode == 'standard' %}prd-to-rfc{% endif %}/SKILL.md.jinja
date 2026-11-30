@@ -1,0 +1,24 @@
+---
+name: prd-to-rfc
+description: Convert an approved PRD or product requirement into a concise technical RFC and sharded task cards.
+---
+
+# Skill: PRD to RFC
+
+## When to Use
+
+Invoke this skill when the user provides an approved PRD or multi-slice feature requirement and requests a technical architecture design or task breakdown.
+
+## Workflow
+
+1. Read `AGENTS.md`{% if use_sharded_roadmap %} and `docs/roadmap.md`{% endif %} to identify active architectural boundaries.
+2. Identify missing decisions that materially change external behavior, data contracts, or security boundaries.
+3. If a critical ambiguity exists, ask one structured question before writing the RFC.
+4. Write a concise RFC (`docs/rfcs/RFC-<slug>.md`{% if docs_language != 'en' %}, prose in `{{ docs_language }}`{% endif %}) with these sections:
+   - **Goal and Non-Goals**
+   - **Architecture and Module Boundaries**
+   - **Data / API Contracts**
+   - **Failure Modes and Verification**
+{% if use_sharded_roadmap %}5. Decompose implementation into independent, file-disjoint task cards under `docs/tasks/<ID>.md` (`agent-ctl plan new "<Slice title>"`) and run `agent-ctl plan sync` + `agent-ctl plan validate`.
+{% else %}5. List ordered, verifiable implementation slices at the end of the RFC.
+{% endif %}

@@ -1,0 +1,18 @@
+---
+name: learn-init
+description: Create a beginner-friendly study plan from the selected learning tracks and the learner's goals.
+---
+
+# Skill: Initialize a Learning Plan
+
+Use this skill when the learner wants to start or adapt a course in this repository.
+
+1. Read `AGENTS.md`, `.github/harness.toml`, and `docs/learning/README.md`. Learning plans require a `[plans.roadmap]` section. If it is absent, stop and tell the learner to enable it with `copier update -d use_sharded_roadmap=true`.
+2. Read `agent-ctl plan status` to see current progress.
+3. Ask no more than three focused questions about prior experience, learning goal, and available time. Do not ask again for information already present in the conversation.
+4. Select only a track enabled in `docs/learning/README.md`. If the learner requests a track that is not enabled, explain how to enable it with `copier update`; do not invent a course file.
+5. Propose a sequence of small lessons using the track's outline. Include a practical task and observable completion check for each lesson. Add explicit prerequisites with `agent-ctl plan new "<title>" --id <ID> --priority P1 --depends-on <ID> --summary "<summary>" --sync` when supported by the installed CLI; otherwise use the exact syntax in `docs/reference.md`.
+6. Keep each lesson card focused. Include the goal, learner-owned work, acceptance checks, and one short knowledge question. Do not include a complete solution.
+7. Present the plan and identify the first ready lesson. Do not claim that a lesson or test exists until the files are created and verified.
+
+Keep generated learning documentation in the configured human documentation language. Keep commands, code, identifiers, and machine instructions in English.

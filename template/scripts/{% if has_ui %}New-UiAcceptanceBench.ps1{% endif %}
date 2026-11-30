@@ -1,0 +1,54 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Reference,
+    [Parameter(Mandatory = $true)]
+    [string]$Candidate,
+    [Parameter(Mandatory = $true)]
+    [string]$Output,
+    [string]$Title = 'UI Acceptance Review'
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$TemplatePath = Join-Path $RepoRoot 'docs\ui-bench\onion-skin-template.html'
+if (-not (Test-Path $TemplatePath)) {
+    throw "UI bench template not found at $TemplatePath"
+}
+
+function ConvertTo-DataUri([string]$ImagePath) {
+    $resolved = (Resolve-Path $ImagePath).Path
+    $ext = [System.IO.Path]::GetExtension($resolved).TrimStart('.').ToLowerInvariant()
+    $mime = switch ($ext) {
+        'png'  { 'image/png' }
+        'jpg'  { 'image/jpeg' }
+        'jpeg' { 'image/jpeg' }
+        'webp' { 'image/webp' }
+        'svg'  { 'image/svg+xml' }
+        default { 'application/octet-stream' }
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($resolved)
+    $b64 = [Convert]::ToBase64String($bytes)
+    return "data:$mime;base64,$b64"
+}
+
+$refUri = ConvertTo-DataUri $Reference
+$candUri = ConvertTo-DataUri $Candidate
+$titleJson = $Title | ConvertTo-Json -Compress
+$refJson = $refUri | ConvertTo-Json -Compress
+$candJson = $candUri | ConvertTo-Json -Compress
+
+$html = Get-Content -Raw -Encoding UTF8 $TemplatePath
+$html = $html.Replace('/*__BENCH_TITLE__*/', [System.Net.WebUtility]::HtmlEncode($Title))
+$html = $html.Replace('/*__BENCH_TITLE_JSON__*/ "Interactive Comparison"', $titleJson)
+$html = $html.Replace('/*__REF_DATA_URI__*/ ""', $refJson)
+$html = $html.Replace('/*__CAND_DATA_URI__*/ ""', $candJson)
+
+$outDir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Output))
+if ($outDir -and -not (Test-Path $outDir)) {
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+}
+[System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($Output), $html.Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
+Write-Host "Generated UI acceptance bench: $Output"

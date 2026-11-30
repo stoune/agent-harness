@@ -1,0 +1,22 @@
+---
+applyTo: "**/*.rs"
+---
+
+# Rust Engineering Rules
+
+## Safety, Errors, and Dependencies
+
+| Concern | Rule |
+|---|---|
+| `unwrap` / `expect` | Do not use `.unwrap()` in non-test library or service paths; propagate typed errors or `Result`. |
+| `unsafe` | Do not introduce `unsafe` blocks unless required for FFI; document every safety invariant with `// SAFETY:`. |
+| Crate footprint | Prefer `std` and minimal permissive (`MIT` / `Apache-2.0`) crates; verify additions with `cargo deny`. |
+| Warnings | Keep `cargo clippy --workspace --all-targets --locked -- -D warnings` at zero warnings. |
+| Module graph | Avoid cyclic or upward module coupling; inspect module trees with `cargo modules` when refactoring. |
+
+## Verification Order
+
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --workspace --all-targets --locked -- -D warnings`
+3. Targeted `cargo test -p <crate> <selector>`
+4. `cargo deny check licenses bans sources` (when `Cargo.toml` or `Cargo.lock` changes)

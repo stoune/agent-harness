@@ -1,0 +1,109 @@
+{% if docs_language.lower().startswith('uk') %}# Швидкий старт роботи з агентом у `{{ project_name }}`
+
+Цей файл згенеровано на основі ваших відповідей під час ініціалізації харнесу (`workflow_mode = {{ workflow_mode }}`), щоб ви одразу бачили живі зразки для свого стеку.
+
+## 1. Де подивитися готові зразки у вашому репозиторії
+
+| Файл | Що це та навіщо |
+|---|---|
+{% if use_sharded_roadmap %}| [`docs/tasks/T-001.md`](./tasks/T-001.md) | Зразок оформленої **Spec-картки** задачі з ціллю, обмеженнями (*Non-Goals*) та перевірками під ваш стек. |
+| [`docs/roadmap.md`](./roadmap.md) | Автоматичний індекс задач (оновлюється сам під час `git commit` або через `agent-ctl plan sync`). |
+{% endif %}{% if workflow_mode in ['lite', 'learn'] %}| [`docs/decisions.md`](./decisions.md) | Однотабличний журнал технічних рішень. |
+{% endif %}| [`AGENTS.md`](../AGENTS.md) | Правила безпеки та межі репозиторію, які агент читає автоматично на старті сесії. |
+{% if workflow_mode == 'learn' %}| [`docs/learning/README.md`](./learning/README.md) | Плани вибраних навчальних треків; лабораторні створюються під час навчання. |
+{% endif %}
+{% if has_ui %}| [`docs/ui-bench/onion-skin-template.html`](./ui-bench/onion-skin-template.html) | Автономний HTML-стенд для попіксельного порівняння макета й реалізації (*Onion Skin / Split / Diff*). |
+{% endif %}
+## 2. Три приклади запитів для щоденної роботи
+
+{% if workflow_mode == 'learn' %}### Навчання з практикою
+Почніть із `/learn-init <тема>`, переходьте до вправи через `/lab`, просіть поетапну підказку через `/hint`, а після спроби запускайте `/check`:
+
+> `/learn-init Git та базові команди для роботи з гілками`
+
+{% elif workflow_mode == 'lite' %}### А. Дрібна правка або багфікс (без жодних документів)
+Просто напишіть запит у чат — для змін на `1–2` файли агент не створює карток, а одразу показує план на 3 рядки в чаті, вносить код і запускає швидкі перевірки:
+
+{% if stack_kotlin == 'android' %}> `Додай стан помилки мережі та кнопку повтору на поточному екрані без зміни навігації.`
+{% elif stack_kotlin == 'jvm' %}> `Додай валідацію вхідного ідентифікатора у сервісі та покрий крайові випадки юніт-тестом.`
+{% elif stack_rust %}> `Додай тайм-аут запиту в конфігурацію клієнта та перевір нуль попереджень clippy.`
+{% elif stack_python %}> `Додай перевірку порожнього payload на вході сервісу та тест у pytest.`
+{% elif stack_iac %}> `Додай обов'язкові теги середовища до ресурсів модуля та перевір terraform fmt/validate.`
+{% elif stack_ts %}> `Додай обробку порожнього стану списку в компоненті та перевір типи через tsc.`
+{% else %}> `Виправ обробку порожнього вхідного значення у модулі та прожени швидкі ворота.`
+{% endif %}
+### Б. Нова фіча (1 коротка картка замість `PRD + RFC + ADR`)
+Викличте `/task` — агент сам поставить `2–3` короткі уточнювальні питання простими словами, створить одну картку `docs/tasks/T-002.md` і після вашого *«ок»* реалізує її:
+
+> `/task Хочу додати збереження налаштувань користувача між сесіями`
+{% else %}### А. Декомпозиція фічі через `PRD -> RFC`
+Викличте скіл `/prd-to-rfc`, щоб перетворити бізнес-вимогу на стислий технічний RFC і набір незалежних карток у `docs/tasks/`:
+
+> `/prd-to-rfc Спроєктуй модуль кешування конфігурації з резервним локальним станом`
+{% endif %}{% if has_ui %}
+### В. Робота з дизайн-макетом (Google Stitch / Figma / скріншот)
+Викличте `/stitch-mockup-to-prd`, щоб розібрати макет на чіткі вимоги та порівняти верстку з оригіналом:
+
+> `/stitch-mockup-to-prd Проаналізуй макет екрана та склади список розбіжностей із поточною реалізацією`
+{% endif %}
+## 3. Корисні локальні команди
+
+- Перевірити весь проєкт перед комітом (Windows): `.\scripts\Invoke-FastGates.ps1`
+- Перевірити весь проєкт перед комітом (Linux / macOS): `sh ./scripts/fast-gates.sh`
+{% if use_sharded_roadmap %}- Створити нову картку задачі з шаблоном: `agent-ctl plan new "Коротка назва фічі" --sync`
+- Подивитися готові до роботи задачі: `agent-ctl plan status --ready`
+{% endif %}{% else %}# Agent Workflow Quickstart — `{{ project_name }}`
+
+This walkthrough was tailored from your bootstrap interview (`workflow_mode = {{ workflow_mode }}`) so you can inspect concrete, stack-specific examples right away.
+
+## 1. Starter Examples Generated in This Repository
+
+| File | Purpose |
+|---|---|
+{% if use_sharded_roadmap %}| [`docs/tasks/T-001.md`](./tasks/T-001.md) | Sample **1-Card Spec** showing Goal, Non-Goals, Touched Modules, and stack-specific Acceptance Checks. |
+| [`docs/roadmap.md`](./roadmap.md) | Auto-synced task index (`<= 25 KB`, updated automatically on `git commit` or via `agent-ctl plan sync`). |
+{% endif %}{% if workflow_mode in ['lite', 'learn'] %}| [`docs/decisions.md`](./decisions.md) | Single-table Decision Log for technical choices. |
+{% endif %}| [`AGENTS.md`](../AGENTS.md) | Repository boundaries and guardrails loaded automatically by the agent. |
+{% if workflow_mode == 'learn' %}| [`docs/learning/README.md`](./learning/README.md) | Selected course outlines; labs are created during the learning session. |
+{% endif %}
+{% if has_ui %}| [`docs/ui-bench/onion-skin-template.html`](./ui-bench/onion-skin-template.html) | Standalone HTML visual acceptance bench (*Onion Skin / Split Curtain / Difference*). |
+{% endif %}
+## 2. Three Copy-Pasteable Prompts for Daily Work
+
+{% if workflow_mode == 'learn' %}### Guided Practice
+Start with `/learn-init <topic>`, work through an exercise with `/lab`, request a staged hint with `/hint`, and run `/check` after an attempt:
+
+> `/learn-init Git fundamentals and branch workflows`
+
+{% elif workflow_mode == 'lite' %}### A. Micro Change or Bugfix (Zero `docs/` Overhead)
+Ask directly in chat — for `1–2` file changes, the agent posts a 3-line plan in chat, implements the fix, and runs fast gates without creating any markdown files:
+
+{% if stack_kotlin == 'android' %}> `Add an offline retry state to the current screen ViewModel without changing navigation routes.`
+{% elif stack_kotlin == 'jvm' %}> `Validate blank identifiers at the service boundary and add focused unit tests.`
+{% elif stack_rust %}> `Add a configurable request timeout with sensible defaults and keep clippy warning-free.`
+{% elif stack_python %}> `Validate empty input payloads at the boundary and cover edge cases with pytest.`
+{% elif stack_iac %}> `Add standard environment tags to module resources and verify terraform fmt/validate.`
+{% elif stack_ts %}> `Add an empty-list state to the view component and verify strict TypeScript types.`
+{% else %}> `Handle empty input safely at the module boundary and run fast gates.`
+{% endif %}
+### B. Medium Feature (`1-Card Spec` Instead of `PRD + RFC + ADR`)
+Invoke `/task` — the agent asks `2–3` plain-language multiple-choice questions, scaffolds a single `docs/tasks/T-002.md` card, and waits for confirmation before coding:
+
+> `/task Add persistent user preferences across restarts`
+{% else %}### A. Architectural Feature Breakdown (`PRD -> RFC`)
+Invoke `/prd-to-rfc` to turn an approved requirement into a focused technical RFC and sharded task cards:
+
+> `/prd-to-rfc Propose a resilient configuration cache with local fallback`
+{% endif %}{% if has_ui %}
+### C. UI Mockup Review & Visual Acceptance
+Invoke `/stitch-mockup-to-prd` to extract requirements from a Stitch export or screenshot and verify pixel alignment:
+
+> `/stitch-mockup-to-prd Compare the approved mockup against the current screen and list visual gaps`
+{% endif %}
+## 3. Handy Local Commands
+
+- Run preflight fast gates (Windows): `.\scripts\Invoke-FastGates.ps1`
+- Run preflight fast gates (Linux / macOS): `sh ./scripts/fast-gates.sh`
+{% if use_sharded_roadmap %}- Scaffold a new task card: `agent-ctl plan new "Short feature title" --sync`
+- List ready tasks: `agent-ctl plan status --ready`
+{% endif %}{% endif %}

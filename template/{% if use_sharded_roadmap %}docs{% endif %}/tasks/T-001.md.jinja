@@ -1,0 +1,61 @@
+---
+id: T-001
+title: Verify harness setup
+priority: P1
+status: ready
+depends_on: []
+updated: 2026-01-01
+summary: Run fast gates and confirm roadmap workflow.
+---
+
+{% if docs_language.lower().startswith('uk') %}# T-001: Перевірка стартового контуру харнесу (зразок Spec-картки)
+
+## Ціль (очима розробника / користувача)
+
+Підтвердити, що нативний CLI `agent-ctl`, локальні `.githooks` та швидкі перевірки стеку в `{{ project_name }}` працюють без помилок перед початком основних задач.
+
+## Поза межами (Non-Goals)
+
+- Не додавати бізнес-логіку чи нові зовнішні залежності в межах цієї стартової картки.
+- Не налаштовувати зовнішні хмарні CI-пайплайни.
+
+## Зачеплені модулі та межі
+
+- Конфігурація харнесу: `AGENTS.md`, `.github/harness.toml`, `.githooks/pre-commit`.
+{% if stack_kotlin != 'none' %}- Контур Kotlin (`{{ stack_kotlin }}`): `config/konsist/ArchitectureKonsistTest.kt` (пакет `{{ kotlin_base_package }}`).
+{% endif %}{% if stack_rust %}- Контур Rust: `deny.toml` та перевірки `cargo clippy -- -D warnings`.
+{% endif %}{% if stack_python %}- Контур Python: `tach.toml` (корінь `{{ python_src_root }}`) та `ruff`/`mypy`.
+{% endif %}{% if stack_iac %}- Контур IaC: блокування `destroy` у `.github/harness.toml` та форматування Terraform/YAML.
+{% endif %}{% if stack_ts %}- Контур TypeScript: `.dependency-cruiser.cjs` та перевірка типів `tsc --noEmit`.
+{% endif %}
+## Критерії готовності (Acceptance Checks)
+
+- [ ] `agent-ctl plan validate` та `agent-ctl plan sync --check` завершуються з кодом `0`.
+- [ ] `.\scripts\Invoke-FastGates.ps1` (Windows) або `sh ./scripts/fast-gates.sh` (Linux/macOS) проходить без помилок.
+- [ ] `git config --get core.hooksPath` повертає `.githooks`.
+{% else %}# T-001: Verify harness setup{% if include_starter_examples %} (Sample 1-Card Spec){% endif %}
+
+## Goal
+
+Confirm that `agent-ctl`, local `.githooks`, and stack-specific fast gates run cleanly in `{{ project_name }}` before starting feature work.
+
+## Non-Goals (Out of Scope)
+
+- Do not introduce domain logic or new third-party dependencies in this bootstrap check.
+- Do not configure external cloud CI pipelines.
+
+## Approach & Touched Modules
+
+- Core harness configuration: `AGENTS.md`, `.github/harness.toml`, `.githooks/pre-commit`.
+{% if stack_kotlin != 'none' %}- Kotlin (`{{ stack_kotlin }}`) boundary template: `config/konsist/ArchitectureKonsistTest.kt` (`{{ kotlin_base_package }}`).
+{% endif %}{% if stack_rust %}- Rust dependency & lint gates: `deny.toml` and `cargo clippy -- -D warnings`.
+{% endif %}{% if stack_python %}- Python module boundary config: `tach.toml` (`{{ python_src_root }}`) and `ruff`/`mypy`.
+{% endif %}{% if stack_iac %}- IaC safety rails: `destroy`/`-auto-approve` blocks in `.github/harness.toml` and `terraform fmt`.
+{% endif %}{% if stack_ts %}- TypeScript graph & type gates: `.dependency-cruiser.cjs` and `tsc --noEmit`.
+{% endif %}
+## Acceptance Checks
+
+- [ ] `agent-ctl plan validate` and `agent-ctl plan sync --check` exit with code `0`.
+- [ ] `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS) completes with zero errors.
+- [ ] `git config --get core.hooksPath` equals `.githooks`.
+{% endif %}

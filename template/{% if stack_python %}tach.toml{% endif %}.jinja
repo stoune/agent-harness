@@ -1,0 +1,17 @@
+# Tach module boundary configuration
+source_roots = ["{{ python_src_root }}"]
+exact = false
+forbid_circular_dependencies = true
+
+# Example layered architecture (adjust module paths to match your package layout):
+# [[modules]]
+# path = "domain"
+# depends_on = []
+#
+# [[modules]]
+# path = "application"
+# depends_on = ["domain"]
+#
+# [[modules]]
+# path = "interfaces"
+# depends_on = ["domain", "application"]

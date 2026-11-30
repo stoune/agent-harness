@@ -1,0 +1,27 @@
+---
+applyTo: "README*.md,docs/**/*.md"
+---
+
+# Documentation Rules — Two-Layer Language Architecture ({% if docs_language.lower().startswith('uk') %}Structural STE-UA / УКР-СТП{% else %}Structural STE — `{{ docs_language }}`{% endif %})
+
+## Layer Separation
+
+| Layer | Scope | Language & Style |
+|---|---|---|
+| **Layer A — Machine-Facing** | `AGENTS.md`, `.github/instructions/*.md`, `.github/skills/**`, code, schemas, CLI output, commit messages | **100% English** (`~80% ASD-STE100 Part 1`) to minimize BPE token overhead and maximize execution precision. |
+| **Layer B — Human-Facing Docs** | `README.md`, `docs/**/*.md` (prose bodies; keep YAML frontmatter keys in English) | **`{{ docs_language }}`** following the 5 structural technical prose rules below. |
+
+## {% if docs_language.lower().startswith('uk') %}Structural STE-UA (Структурна технічна проза){% else %}Structural Technical Prose (`{{ docs_language }}`){% endif %}
+
+Apply these 5 structural rules across all human-facing `{{ docs_language }}` documentation (without artificial vocabulary restrictions):
+
+{% if docs_language.lower().startswith('uk') %}1. **Active verbs over verbal nouns (без канцеляриту):** Prefer active subject-verb-object clauses (*«Шлюз відхиляє запит і повертає `403`»* instead of *«Здійснюється відхилення запиту та повернення коду помилки»*).
+2. **Sentence length and atomicity:** Limit one sentence to one requirement, action, or security invariant (target `<= 20` words for operator steps, `<= 25` words for architectural descriptions).
+3. **Explicit conditional rules:** Write admission, routing, validation, and failure rules strictly as *«Якщо `<умова>`, `<компонент>` `<дія>`»* (for example: *«Якщо зовнішній сервіс не відповідає за `2 с`, клієнт повертає помилку таймауту»*).
+{% else %}1. **Active verbs over nominalizations:** Prefer direct `<actor> <active verb> <object>` clauses over passive or verbal-noun constructions.
+2. **Sentence length and atomicity:** Limit one sentence to one requirement, action, or security invariant (target `<= 20` words for operator steps, `<= 25` words for architectural descriptions).
+3. **Explicit conditional rules:** Write admission, routing, validation, and failure rules strictly in the target-language equivalent of *“If `<condition>`, `<component>` `<action>`”*.
+{% endif %}4. **Canonical project glossary (`1 concept = 1 term`):** Maintain a compact glossary table in `docs/index.md` (or `docs/glossary.md`) and use exactly one canonical term per concept across all ADRs, RFCs, and guides.
+5. **Visuals and tables over multi-paragraph prose:**
+   - Replace prose descriptions of state transitions, routing rules, TTLs, and role matrices with **decision tables** and **Mermaid** (`sequenceDiagram` / `flowchart`) diagrams.
+   - For complex multi-component or stateful protocol flows, generate a **single-file interactive HTML flow simulator** in `<session-folder>/files/<flow>-simulator.html` to inspect edge cases visually.
