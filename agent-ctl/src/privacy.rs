@@ -116,7 +116,11 @@ fn has_private_ipv4(line: &str) -> bool {
             continue;
         }
 
-        let Ok(candidate) = std::str::from_utf8(&bytes[start..index]) else {
+        let mut candidate_bytes = &bytes[start..index];
+        if candidate_bytes.ends_with(b".") {
+            candidate_bytes = &candidate_bytes[..candidate_bytes.len() - 1];
+        }
+        let Ok(candidate) = std::str::from_utf8(candidate_bytes) else {
             continue;
         };
         let octets = candidate
@@ -139,27 +143,32 @@ fn has_private_ipv4(line: &str) -> bool {
     false
 }
 
-fn has_private_local_path(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    if lower.contains(":\\users\\") || lower.contains(":/users/") || lower.contains("/users/") {
-        return true;
-    }
-
-    let mut remainder = lower.as_str();
-    while let Some(index) = remainder.find("/home/") {
-        remainder = &remainder[index + "/home/".len()..];
+fn has_user_path(line: &str, marker: &str, exempt_user: &str) -> bool {
+    let mut remainder = line;
+    while let Some(index) = remainder.find(marker) {
+        remainder = &remainder[index + marker.len()..];
         let user = remainder
             .split(|character: char| {
                 character == '/' || character == '\\' || character.is_whitespace()
             })
             .next()
             .unwrap_or("");
-        if !user.is_empty() && user != "vscode" {
+        if !user.is_empty() && user != exempt_user {
             return true;
         }
         remainder = &remainder[user.len()..];
     }
     false
+}
+
+fn has_private_local_path(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    for marker in [":\\users\\", ":/users/", "/users/"] {
+        if has_user_path(&lower, marker, "<yourusername>") {
+            return true;
+        }
+    }
+    has_user_path(&lower, "/home/", "vscode")
 }
 
 fn scan_text(relative_path: &str, path: &Path, text: &str, findings: &mut Vec<String>) {
@@ -281,7 +290,7 @@ fn is_default_identity(name: &str, email: &str) -> bool {
         (name.as_str(), email.as_str()),
         ("test runner", "test@example.invalid")
             | ("e2e runner", "e2e@example.invalid")
-            | ("example", _)
+            | ("example", "example@example.invalid")
     )
 }
 

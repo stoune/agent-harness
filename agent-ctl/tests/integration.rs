@@ -480,6 +480,27 @@ fn privacy_scan_respects_git_file_sets_and_container_home_paths() {
     let (code, _, stderr) = run_ctl(&path_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 1);
     assert!(stderr.contains("local absolute user path"));
+
+    let placeholder_repo = TempRepo::new("privacy-placeholder-home");
+    fs::write(
+        placeholder_repo.path.join("GETTING_STARTED.md"),
+        r"Config path: C:\Users\<YourUsername>\AppData\Local\Example\settings.json",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&placeholder_repo.path, &["privacy", "scan"], None);
+    assert_eq!(
+        code, 0,
+        "documented placeholder path should be ignored: {stderr}"
+    );
+
+    fs::write(
+        placeholder_repo.path.join("GETTING_STARTED.md"),
+        r"Config path: C:\Users\<YourUsername>\AppData\Local\Example\settings.json; real path: C:\Users\Alice\AppData\Local\Example",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&placeholder_repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("GETTING_STARTED.md:1: local absolute user path"));
 }
 
 #[test]
@@ -490,7 +511,7 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
     fs::write(&file, "Release 10.1.2 and date 2026.11.28\n").unwrap();
     run_git(&repo.path, &["add", "src/network.txt"]);
 
-    fs::write(&file, "Current address: 10.20.30.40\n").unwrap();
+    fs::write(&file, "Current address: 10.20.30.40.\n").unwrap();
     let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(
         code, 0,
@@ -509,17 +530,49 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
     let version_repo = TempRepo::new("privacy-version");
     fs::write(
         version_repo.path.join("VERSION.txt"),
-        "Release 10.1.2; date 2026.11.28\n",
+        "Release 10.1.2.; date 2026.11.28.\n",
     )
     .unwrap();
     let (code, _, stderr) = run_ctl(&version_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 0, "version and date are not IPv4 addresses: {stderr}");
+
+    fs::write(version_repo.path.join("VERSION.txt"), "Build: 10.1.2.3.\n").unwrap();
+    let (code, _, stderr) = run_ctl(&version_repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("private-network address"));
 
     fs::write(version_repo.path.join("INVALID.txt"), [0xff]).unwrap();
     run_git(&version_repo.path, &["add", "INVALID.txt"]);
     let (code, _, stderr) = run_ctl(&version_repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(code, 2);
     assert!(stderr.contains("not valid UTF-8 text"));
+}
+
+#[test]
+fn privacy_scan_only_exempts_the_exact_example_identity_pair() {
+    let repo = TempRepo::new("privacy-example-identity");
+    run_git(&repo.path, &["config", "user.name", "example"]);
+    run_git(
+        &repo.path,
+        &["config", "user.email", "real.person@example.com"],
+    );
+    fs::write(repo.path.join("README.md"), "Safe staged content.\n").unwrap();
+    run_git(&repo.path, &["add", "README.md"]);
+
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Git author and committer identities require review"));
+    assert!(!stderr.contains("real.person@example.com"));
+
+    run_git(
+        &repo.path,
+        &["config", "user.email", "example@example.invalid"],
+    );
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(
+        code, 0,
+        "known-safe identity pair should be exempt: {stderr}"
+    );
 }
 
 #[test]
