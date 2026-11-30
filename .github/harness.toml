@@ -1,0 +1,21 @@
+[project]
+name = "agent-harness"
+use_sharded_roadmap = true
+index_budget_bytes = 25600
+
+[plans.roadmap]
+index = "docs/roadmap.md"
+tasks_dir = "docs/tasks"
+
+[guardrails]
+protected_branches = ["main", "master"]
+allow_git_remote = false
+allow_git_remote_env = "AGENT_ALLOW_GIT_REMOTE"
+skip_hooks_env = "AGENT_SKIP_HOOKS"
+skip_lf_prefixes = []
+deny_patterns = []
+approval_required_env = "AGENT_APPROVED_LIVE_OPERATION"
+
+[[guardrails.approval_rules]]
+pattern = '(?i)\b(?:git\s+push|gh\s+(?:pr|release)\s+(?:create|publish)|copier\s+update)\b'
+reason = "Remote publication or template update requires explicit user approval."
