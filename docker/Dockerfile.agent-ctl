@@ -1,0 +1,30 @@
+# One-shot builder for standalone native `agent-ctl` binaries (zero runtime Docker dependency).
+# Supports:
+#   --build-arg TARGET=x86_64-unknown-linux-musl   (static Linux x86_64 binary on amd64 Docker)
+#   --build-arg TARGET=aarch64-unknown-linux-musl  (static Linux ARM64 binary on arm64 Docker)
+#   --build-arg TARGET=x86_64-pc-windows-gnu       (standalone Windows x86_64 .exe)
+
+FROM rust:1-bookworm AS builder
+ARG TARGET=x86_64-unknown-linux-musl
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    musl-tools \
+    mingw-w64 \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add "${TARGET}"
+
+WORKDIR /work/agent-ctl
+COPY agent-ctl/Cargo.toml agent-ctl/Cargo.lock* ./
+COPY agent-ctl/src ./src
+COPY agent-ctl/tests ./tests
+
+RUN cargo build --release --target "${TARGET}" \
+    && mkdir -p /out \
+    && if [ -f "target/${TARGET}/release/agent-ctl.exe" ]; then \
+         cp "target/${TARGET}/release/agent-ctl.exe" /out/agent-ctl.exe; \
+       else \
+         cp "target/${TARGET}/release/agent-ctl" /out/agent-ctl; \
+       fi
+
+FROM scratch AS artifact
+COPY --from=builder /out/ /

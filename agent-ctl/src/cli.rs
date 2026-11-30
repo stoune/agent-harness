@@ -1,0 +1,687 @@
+use crate::config::HarnessConfig;
+use crate::git;
+use crate::hooks;
+use crate::lessons;
+use crate::plan::{self, ClaimOptions, NewTaskOptions, ProgressOptions, StatusOptions};
+use crate::privacy;
+use crate::stitch;
+use std::env;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const HELP_TEXT: &str = "\
+agent-ctl — Fast native CLI for parallel agentic roadmaps and IDE/Git guardrails
+
+USAGE:
+  agent-ctl plan new <TITLE> [--id <ID>] [--priority <P0..P3|independent>] [--status <STATUS>] [--depends-on <ID,ID>] [--plan <NAME>] [--summary <TEXT>] [--sync]
+  agent-ctl plan status [--plan <NAME>] [--ready]
+  agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
+  agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
+  agent-ctl plan release <TASK_ID> [--force]
+  agent-ctl plan validate
+  agent-ctl plan sync [--check] [--from-index]
+
+  agent-ctl hook session-start
+  agent-ctl hook pre-tool-use
+  agent-ctl hook normalize-lf (--staged | --worktree)
+
+  agent-ctl lesson list
+  agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
+  agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
+
+  agent-ctl stitch extract <EXTRACTED_DIR> [--out <OUT_DIR>]
+  agent-ctl stitch validate-svg <SVG_FILE_OR_DIR>
+  agent-ctl stitch ui-bench --reference <IMG> --candidate <IMG> --out <HTML> [--title <TEXT>]
+
+OPTIONS:
+  -h, --help       Print help
+  -V, --version    Print version
+";
+
+pub fn run_from_args<I, S>(args_iter: I) -> i32
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let args: Vec<String> = args_iter.into_iter().map(Into::into).collect();
+    if args.len() <= 1 {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+
+    match args[1].as_str() {
+        "-h" | "--help" | "help" => {
+            print!("{HELP_TEXT}");
+            0
+        }
+        "-V" | "--version" | "version" => {
+            println!("agent-ctl {VERSION}");
+            0
+        }
+        "plan" => dispatch_plan(&args[2..]),
+        "hook" => dispatch_hook(&args[2..]),
+        "stitch" => dispatch_stitch(&args[2..]),
+        "lesson" => dispatch_lesson(&args[2..]),
+        "privacy" => dispatch_privacy(&args[2..]),
+        unknown => {
+            eprintln!("ERROR: unknown command {unknown:?}.\n\n{HELP_TEXT}");
+            2
+        }
+    }
+}
+
+fn dispatch_plan(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+
+    let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let repo_root = git::resolve_repo_root(&cwd);
+    let config = match HarnessConfig::load(&repo_root) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("ERROR: {e}");
+            return 1;
+        }
+    };
+
+    match args[0].as_str() {
+        "validate" => {
+            if args.len() > 1 {
+                eprintln!("ERROR: `agent-ctl plan validate` takes no extra arguments.");
+                return 2;
+            }
+            plan::sync_or_validate(&repo_root, &config, true, true, false)
+        }
+        "sync" => {
+            let mut check = false;
+            let mut from_index = false;
+            for arg in &args[1..] {
+                match arg.as_str() {
+                    "--check" => check = true,
+                    "--from-index" => from_index = true,
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    other => {
+                        eprintln!("ERROR: unknown flag for `plan sync`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            plan::sync_or_validate(&repo_root, &config, check, false, from_index)
+        }
+        "status" => {
+            let mut plan_filter = None;
+            let mut ready_only = false;
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--ready" => {
+                        ready_only = true;
+                        i += 1;
+                    }
+                    "--plan" => {
+                        let Some(val) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--plan` requires a value.");
+                            return 2;
+                        };
+                        plan_filter = Some(val.clone());
+                        i += 2;
+                    }
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    other => {
+                        eprintln!("ERROR: unknown argument for `plan status`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            plan::cmd_status(
+                &repo_root,
+                &config,
+                &StatusOptions {
+                    plan: plan_filter,
+                    ready_only,
+                },
+            )
+        }
+        "claim" => parse_and_run_claim(&repo_root, &config, &args[1..]),
+        "new" => parse_and_run_new(&repo_root, &config, &args[1..]),
+        "progress" => parse_and_run_progress(&repo_root, &args[1..]),
+        "release" => {
+            let mut task_id: Option<String> = None;
+            let mut force = false;
+            for arg in &args[1..] {
+                match arg.as_str() {
+                    "--force" => force = true,
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    val if !val.starts_with('-') && task_id.is_none() => {
+                        task_id = Some(val.to_string());
+                    }
+                    other => {
+                        eprintln!("ERROR: unexpected argument for `plan release`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            let Some(tid) = task_id else {
+                eprintln!("ERROR: usage: agent-ctl plan release <TASK_ID> [--force]");
+                return 2;
+            };
+            plan::cmd_release(&repo_root, &tid, force)
+        }
+        other => {
+            eprintln!("ERROR: unknown `plan` subcommand {other:?}.");
+            2
+        }
+    }
+}
+
+fn parse_and_run_new(repo_root: &std::path::Path, config: &HarnessConfig, args: &[String]) -> i32 {
+    let mut title: Option<String> = None;
+    let mut id: Option<String> = None;
+    let mut plan: Option<String> = None;
+    let mut priority = "P1".to_string();
+    let mut status = "ready".to_string();
+    let mut depends_on: Vec<String> = Vec::new();
+    let mut summary: Option<String> = None;
+    let mut sync = false;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                print!("{HELP_TEXT}");
+                return 0;
+            }
+            "--sync" => {
+                sync = true;
+                i += 1;
+            }
+            "--id" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--id` requires a value.");
+                    return 2;
+                };
+                id = Some(v.clone());
+                i += 2;
+            }
+            "--plan" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--plan` requires a value.");
+                    return 2;
+                };
+                plan = Some(v.clone());
+                i += 2;
+            }
+            "--priority" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--priority` requires a value.");
+                    return 2;
+                };
+                priority = v.clone();
+                i += 2;
+            }
+            "--status" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--status` requires a value.");
+                    return 2;
+                };
+                status = v.clone();
+                i += 2;
+            }
+            "--summary" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--summary` requires a value.");
+                    return 2;
+                };
+                summary = Some(v.clone());
+                i += 2;
+            }
+            "--depends-on" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--depends-on` requires comma-separated task IDs.");
+                    return 2;
+                };
+                for item in v.split(',') {
+                    let clean = item.trim();
+                    if !clean.is_empty() {
+                        depends_on.push(clean.to_string());
+                    }
+                }
+                i += 2;
+            }
+            val if !val.starts_with('-') && title.is_none() => {
+                title = Some(val.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("ERROR: unexpected argument for `plan new`: {other:?}");
+                return 2;
+            }
+        }
+    }
+
+    let Some(title) = title else {
+        eprintln!("ERROR: usage: agent-ctl plan new <TITLE> [options]");
+        return 2;
+    };
+
+    plan::cmd_new_task(
+        repo_root,
+        config,
+        &NewTaskOptions {
+            title,
+            id,
+            plan,
+            priority,
+            status,
+            depends_on,
+            summary,
+            sync,
+        },
+    )
+}
+
+fn parse_and_run_claim(
+    repo_root: &std::path::Path,
+    config: &HarnessConfig,
+    args: &[String],
+) -> i32 {
+    let mut task_id: Option<String> = None;
+    let mut status = "in_progress".to_string();
+    let mut ttl_minutes: i64 = 240;
+    let mut note = String::new();
+    let mut force = false;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                print!("{HELP_TEXT}");
+                return 0;
+            }
+            "--force" => {
+                force = true;
+                i += 1;
+            }
+            "--status" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--status` requires a value.");
+                    return 2;
+                };
+                status = v.clone();
+                i += 2;
+            }
+            "--ttl-minutes" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--ttl-minutes` requires an integer.");
+                    return 2;
+                };
+                let Ok(parsed) = v.parse::<i64>() else {
+                    eprintln!("ERROR: invalid `--ttl-minutes` value {v:?}.");
+                    return 2;
+                };
+                ttl_minutes = parsed;
+                i += 2;
+            }
+            "--note" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--note` requires a value.");
+                    return 2;
+                };
+                note = v.clone();
+                i += 2;
+            }
+            val if !val.starts_with('-') && task_id.is_none() => {
+                task_id = Some(val.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("ERROR: unexpected argument for `plan claim`: {other:?}");
+                return 2;
+            }
+        }
+    }
+
+    let Some(task_id) = task_id else {
+        eprintln!("ERROR: usage: agent-ctl plan claim <TASK_ID> [options]");
+        return 2;
+    };
+
+    plan::cmd_claim(
+        repo_root,
+        config,
+        &ClaimOptions {
+            task_id,
+            status,
+            ttl_minutes,
+            note,
+            force,
+        },
+    )
+}
+
+fn parse_and_run_progress(repo_root: &std::path::Path, args: &[String]) -> i32 {
+    let mut task_id: Option<String> = None;
+    let mut status: Option<String> = None;
+    let mut note: Option<String> = None;
+    let mut checks: Vec<String> = Vec::new();
+    let mut ttl_minutes: i64 = 240;
+    let mut force = false;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                print!("{HELP_TEXT}");
+                return 0;
+            }
+            "--force" => {
+                force = true;
+                i += 1;
+            }
+            "--status" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--status` requires a value.");
+                    return 2;
+                };
+                status = Some(v.clone());
+                i += 2;
+            }
+            "--note" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--note` requires a value.");
+                    return 2;
+                };
+                note = Some(v.clone());
+                i += 2;
+            }
+            "--check" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--check` requires a value.");
+                    return 2;
+                };
+                checks.push(v.clone());
+                i += 2;
+            }
+            "--ttl-minutes" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--ttl-minutes` requires an integer.");
+                    return 2;
+                };
+                let Ok(parsed) = v.parse::<i64>() else {
+                    eprintln!("ERROR: invalid `--ttl-minutes` value {v:?}.");
+                    return 2;
+                };
+                ttl_minutes = parsed;
+                i += 2;
+            }
+            val if !val.starts_with('-') && task_id.is_none() => {
+                task_id = Some(val.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("ERROR: unexpected argument for `plan progress`: {other:?}");
+                return 2;
+            }
+        }
+    }
+
+    let Some(task_id) = task_id else {
+        eprintln!("ERROR: usage: agent-ctl plan progress <TASK_ID> [options]");
+        return 2;
+    };
+
+    plan::cmd_progress(
+        repo_root,
+        &ProgressOptions {
+            task_id,
+            status,
+            note,
+            checks,
+            ttl_minutes,
+            force,
+        },
+    )
+}
+
+fn dispatch_hook(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+
+    let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let repo_root = git::resolve_repo_root(&cwd);
+
+    match args[0].as_str() {
+        "session-start" => hooks::cmd_session_start(&repo_root),
+        "pre-tool-use" => hooks::cmd_pre_tool_use(&repo_root),
+        "normalize-lf" => {
+            let mut staged = false;
+            let mut worktree = false;
+            for arg in &args[1..] {
+                match arg.as_str() {
+                    "--staged" => staged = true,
+                    "--worktree" => worktree = true,
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    other => {
+                        eprintln!("ERROR: unknown flag for `hook normalize-lf`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            if staged == worktree {
+                eprintln!(
+                    "ERROR: specify exactly one of `--staged` or `--worktree` for `hook normalize-lf`."
+                );
+                return 2;
+            }
+            hooks::cmd_normalize_lf(&repo_root, staged)
+        }
+        other => {
+            eprintln!("ERROR: unknown `hook` subcommand {other:?}.");
+            2
+        }
+    }
+}
+
+fn dispatch_lesson(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+    let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let repo_root = git::resolve_repo_root(&cwd);
+    match args[0].as_str() {
+        "list" => lessons::lesson_list(&repo_root),
+        "add" => lessons::lesson_add(&repo_root, &args[1..]),
+        other => {
+            eprintln!("ERROR: unknown `lesson` subcommand {other:?}.");
+            2
+        }
+    }
+}
+
+fn dispatch_privacy(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+    if args[0] != "scan" {
+        eprintln!("ERROR: unknown `privacy` subcommand {:?}.", args[0]);
+        return 2;
+    }
+    let mut staged = false;
+    let mut approved_identity = None;
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--staged" => staged = true,
+            "--approve-git-identities" => {
+                if approved_identity.is_some() || index + 1 >= args.len() {
+                    eprintln!(
+                        "ERROR: `--approve-git-identities` requires one exact `Author: Name <email>; Committer: Name <email>` value."
+                    );
+                    return 2;
+                }
+                approved_identity = Some(args[index + 1].as_str());
+                index += 1;
+            }
+            "-h" | "--help" => {
+                print!("{HELP_TEXT}");
+                return 0;
+            }
+            other => {
+                eprintln!("ERROR: unknown flag for `privacy scan`: {other:?}");
+                return 2;
+            }
+        }
+        index += 1;
+    }
+    if approved_identity.is_some() && !staged {
+        eprintln!("ERROR: `--approve-git-identities` requires `--staged`.");
+        return 2;
+    }
+    let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let repo_root = git::resolve_repo_root(&cwd);
+    privacy::privacy_scan(&repo_root, staged, approved_identity)
+}
+
+fn dispatch_stitch(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print!("{HELP_TEXT}");
+        return 0;
+    }
+
+    match args[0].as_str() {
+        "validate-svg" => {
+            if args.len() != 2 || args[1].starts_with('-') {
+                eprintln!("ERROR: usage: agent-ctl stitch validate-svg <SVG_FILE_OR_DIR>");
+                return 2;
+            }
+            stitch::cmd_validate_svg(std::path::Path::new(&args[1]))
+        }
+        "extract" => {
+            let mut input_dir: Option<String> = None;
+            let mut out_dir: Option<String> = None;
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    "-o" | "--out" => {
+                        let Some(v) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--out` requires a directory path.");
+                            return 2;
+                        };
+                        out_dir = Some(v.clone());
+                        i += 2;
+                    }
+                    val if !val.starts_with('-') && input_dir.is_none() => {
+                        input_dir = Some(val.to_string());
+                        i += 1;
+                    }
+                    other => {
+                        eprintln!("ERROR: unexpected argument for `stitch extract`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            let Some(inp) = input_dir else {
+                eprintln!(
+                    "ERROR: usage: agent-ctl stitch extract <EXTRACTED_DIR> [--out <OUT_DIR>]"
+                );
+                return 2;
+            };
+            stitch::cmd_extract(
+                std::path::Path::new(&inp),
+                out_dir.as_deref().map(std::path::Path::new),
+            )
+        }
+        "ui-bench" => {
+            let mut reference: Option<String> = None;
+            let mut candidate: Option<String> = None;
+            let mut out_html: Option<String> = None;
+            let mut title = "UI Acceptance Review".to_string();
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "-h" | "--help" => {
+                        print!("{HELP_TEXT}");
+                        return 0;
+                    }
+                    "--reference" => {
+                        let Some(v) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--reference` requires a file path.");
+                            return 2;
+                        };
+                        reference = Some(v.clone());
+                        i += 2;
+                    }
+                    "--candidate" => {
+                        let Some(v) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--candidate` requires a file path.");
+                            return 2;
+                        };
+                        candidate = Some(v.clone());
+                        i += 2;
+                    }
+                    "-o" | "--out" => {
+                        let Some(v) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--out` requires an output HTML path.");
+                            return 2;
+                        };
+                        out_html = Some(v.clone());
+                        i += 2;
+                    }
+                    "--title" => {
+                        let Some(v) = args.get(i + 1) else {
+                            eprintln!("ERROR: `--title` requires a value.");
+                            return 2;
+                        };
+                        title = v.clone();
+                        i += 2;
+                    }
+                    other => {
+                        eprintln!("ERROR: unexpected argument for `stitch ui-bench`: {other:?}");
+                        return 2;
+                    }
+                }
+            }
+            let (Some(ref_p), Some(cand_p), Some(out_p)) = (reference, candidate, out_html) else {
+                eprintln!(
+                    "ERROR: usage: agent-ctl stitch ui-bench --reference <IMG> --candidate <IMG> --out <HTML> [--title <TEXT>]"
+                );
+                return 2;
+            };
+            let cwd = env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let repo_root = git::resolve_repo_root(&cwd);
+            stitch::cmd_ui_bench(
+                &repo_root,
+                std::path::Path::new(&ref_p),
+                std::path::Path::new(&cand_p),
+                std::path::Path::new(&out_p),
+                &title,
+            )
+        }
+        other => {
+            eprintln!("ERROR: unknown `stitch` subcommand {other:?}.");
+            2
+        }
+    }
+}

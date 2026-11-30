@@ -1,0 +1,7 @@
+/target/
+/agent-ctl/target/
+/.tmp*/
+/tmp/
+*.lf_tmp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1043 @@
+use crate::config::HarnessConfig;
+use crate::git;
+use crate::plan;
+use regex_lite::Regex;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::io::{self, Read};
+use std::path::Path;
+
+const BINARY_OR_CRLF_SKIP_EXTS: &[&str] = &[
+    "bat", "cmd", "png", "ico", "jpg", "jpeg", "webp", "gif", "bmp", "rgba", "ttf", "otf", "woff",
+    "woff2", "pdf", "docx", "odt", "xlsx", "pptx", "zip", "tar", "gz", "7z", "rar", "bundle",
+    "exe", "dll", "so", "dylib", "lib", "a", "o", "obj", "pdb", "pyd", "node", "pyc", "class",
+    "jar", "apk", "aab", "keystore", "jks", "db", "sqlite", "sqlite3", "wasm",
+];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStartOutput {
+    additional_context: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreToolUseDenyOutput {
+    permission_decision: &'static str,
+    permission_decision_reason: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudePreToolUseDenyOutput {
+    hook_specific_output: ClaudeHookSpecificOutput,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeHookSpecificOutput {
+    hook_event_name: &'static str,
+    permission_decision: &'static str,
+    permission_decision_reason: String,
+}
+
+fn hooks_skipped(config: &HarnessConfig) -> bool {
+    if env::var("AGENT_SKIP_HOOKS").as_deref() == Ok("1") {
+        return true;
+    }
+    let custom_env = config.guardrails.skip_hooks_env.trim();
+    !custom_env.is_empty() && env::var(custom_env).as_deref() == Ok("1")
+}
+
+fn git_remote_allowed(config: &HarnessConfig) -> bool {
+    if config.guardrails.allow_git_remote {
+        return true;
+    }
+    if env::var("AGENT_ALLOW_GIT_REMOTE").as_deref() == Ok("1") {
+        return true;
+    }
+    let custom_env = config.guardrails.allow_git_remote_env.trim();
+    !custom_env.is_empty() && env::var(custom_env).as_deref() == Ok("1")
+}
+
+pub fn cmd_session_start(repo_root: &Path) -> i32 {
+    let config = HarnessConfig::load(repo_root).unwrap_or_default();
+    if hooks_skipped(&config) {
+        return 0;
+    }
+    if git::resolve_git_dir(repo_root).is_none() {
+        return 0;
+    }
+    ensure_unix_hook_exec_bits(repo_root);
+
+    let label = config.project_label(repo_root);
+    let branch = git::current_branch(repo_root);
+    let linked_wt = git::is_linked_worktree(repo_root);
+    let claims = plan::load_active_claims(repo_root);
+
+    let plans = config.resolved_plans(repo_root);
+    let ready_ids: Vec<String> = match plan::load_tasks_from_disk(&plans) {
+        Ok(cards) => {
+            let by_id: BTreeMap<String, plan::TaskCard> =
+                cards.iter().map(|c| (c.id.clone(), c.clone())).collect();
+            cards
+                .into_iter()
+                .filter(|c| {
+                    matches!(c.status.as_str(), "in_progress" | "ready" | "proposed")
+                        && c.depends_on
+                            .iter()
+                            .all(|d| plan::is_dep_satisfied(d, &by_id))
+                        && !claims.contains_key(&c.id)
+                })
+                .take(10)
+                .map(|c| c.id)
+                .collect()
+        }
+        Err(_) => Vec::new(),
+    };
+
+    let ready_display = if ready_ids.is_empty() {
+        "none".to_string()
+    } else {
+        ready_ids.join(", ")
+    };
+
+    let mut lines = vec![format!(
+        "[{label} session-start] branch={branch} | linked_worktree={linked_wt} | active_claims={} | ready_tasks={ready_display}",
+        claims.len()
+    )];
+    for (tid, info) in &claims {
+        lines.push(format!(
+            "  CLAIMED {tid}: worktree={} note={}",
+            info.worktree, info.note
+        ));
+    }
+
+    let out = SessionStartOutput {
+        additional_context: lines.join("\n"),
+    };
+    if let Ok(json) = serde_json::to_string(&out) {
+        println!("{json}");
+    }
+    0
+}
+
+pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
+    if env::var("AGENT_SKIP_HOOKS").as_deref() == Ok("1") {
+        return 0;
+    }
+    let mut raw = String::new();
+    if io::stdin().read_to_string(&mut raw).is_err() || raw.trim().is_empty() {
+        return 0;
+    }
+    let claude_hook = is_claude_hook_payload(&raw);
+    let config = match HarnessConfig::load(repo_root) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            print_pre_tool_use_deny(
+                claude_hook,
+                format!("Invalid .github/harness.toml configuration (fail-closed): {err}"),
+            );
+            return 0;
+        }
+    };
+    if hooks_skipped(&config) {
+        return 0;
+    }
+    if let Some(reason) = evaluate_pre_tool_payload(&raw, &config, git_remote_allowed(&config)) {
+        print_pre_tool_use_deny(claude_hook, reason);
+    }
+    0
+}
+
+fn is_claude_hook_payload(raw_json: &str) -> bool {
+    serde_json::from_str::<Value>(raw_json)
+        .ok()
+        .is_some_and(|payload| {
+            payload.get("hook_event_name").and_then(Value::as_str) == Some("PreToolUse")
+                && payload.get("tool_name").is_some()
+                && payload.get("tool_input").is_some()
+        })
+}
+
+fn print_pre_tool_use_deny(claude_hook: bool, reason: String) {
+    if claude_hook {
+        let out = ClaudePreToolUseDenyOutput {
+            hook_specific_output: ClaudeHookSpecificOutput {
+                hook_event_name: "PreToolUse",
+                permission_decision: "deny",
+                permission_decision_reason: reason,
+            },
+        };
+        if let Ok(json) = serde_json::to_string(&out) {
+            println!("{json}");
+        }
+    } else {
+        let out = PreToolUseDenyOutput {
+            permission_decision: "deny",
+            permission_decision_reason: reason,
+        };
+        if let Ok(json) = serde_json::to_string(&out) {
+            println!("{json}");
+        }
+    }
+}
+
+pub fn evaluate_pre_tool_payload(
+    raw_json: &str,
+    config: &HarnessConfig,
+    allow_remote: bool,
+) -> Option<String> {
+    let payload: Value = serde_json::from_str(raw_json).ok()?;
+    let obj = payload.as_object()?;
+
+    let tool_name = obj
+        .get("toolName")
+        .or_else(|| obj.get("tool_name"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+
+    if !tool_name.is_empty() {
+        let lower = tool_name.to_ascii_lowercase();
+        let is_shell = matches!(
+            lower.as_str(),
+            "powershell"
+                | "pwsh"
+                | "bash"
+                | "sh"
+                | "cmd"
+                | "run_in_terminal"
+                | "terminal"
+                | "shell"
+        );
+        if !is_shell {
+            return None;
+        }
+    }
+
+    let command = extract_command(obj)?;
+    check_shell_command(&command, config, allow_remote)
+}
+
+fn extract_command(obj: &serde_json::Map<String, Value>) -> Option<String> {
+    if let Some(raw_args) = obj
+        .get("toolArgs")
+        .or_else(|| obj.get("toolInput"))
+        .or_else(|| obj.get("tool_input"))
+    {
+        match raw_args {
+            Value::Object(map) => {
+                if let Some(cmd) = map
+                    .get("command")
+                    .or_else(|| map.get("script"))
+                    .or_else(|| map.get("cmd"))
+                    .and_then(Value::as_str)
+                {
+                    return Some(cmd.to_string());
+                }
+            }
+            Value::String(s) => {
+                if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(s) {
+                    if let Some(cmd) = map
+                        .get("command")
+                        .or_else(|| map.get("script"))
+                        .or_else(|| map.get("cmd"))
+                        .and_then(Value::as_str)
+                    {
+                        return Some(cmd.to_string());
+                    }
+                }
+                return Some(s.clone());
+            }
+            _ => {}
+        }
+    }
+
+    obj.get("command")
+        .or_else(|| obj.get("script"))
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+}
+
+pub fn check_shell_command(
+    command: &str,
+    config: &HarnessConfig,
+    allow_remote: bool,
+) -> Option<String> {
+    if command.trim().is_empty() {
+        return None;
+    }
+
+    let approval_granted = env::var(&config.guardrails.approval_required_env)
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty() && value != "1")
+        .is_some_and(|approved| {
+            let normalized_command = command.to_ascii_lowercase();
+            approved.len() >= 8 && normalized_command.contains(&approved)
+        });
+    if !approval_granted {
+        for rule in &config.guardrails.approval_rules {
+            match Regex::new(&rule.pattern) {
+                Ok(re) => {
+                    if re.is_match(command) {
+                        return Some(format!(
+                            "{} Ask the user for explicit approval. Then set {} to a case-insensitive substring of this command that is at least 8 characters long.",
+                            rule.reason, config.guardrails.approval_required_env
+                        ));
+                    }
+                }
+                Err(err) => {
+                    return Some(format!(
+                        "Invalid approval_rules regex {:?} in .github/harness.toml: {err}",
+                        rule.pattern
+                    ));
+                }
+            }
+        }
+    }
+
+    let mut custom_compiled: Vec<(Regex, String)> = Vec::new();
+    for rule in &config.guardrails.deny_rules {
+        match Regex::new(&rule.pattern) {
+            Ok(re) => custom_compiled.push((re, rule.reason.clone())),
+            Err(err) => {
+                return Some(format!(
+                    "Invalid deny_rules regex {:?} in .github/harness.toml: {err}",
+                    rule.pattern
+                ));
+            }
+        }
+    }
+    for pat in &config.guardrails.deny_patterns {
+        match Regex::new(pat) {
+            Ok(re) => custom_compiled.push((
+                re,
+                format!("Command blocked by harness deny_patterns policy ({pat})."),
+            )),
+            Err(err) => {
+                return Some(format!(
+                    "Invalid deny_patterns regex {pat:?} in .github/harness.toml: {err}"
+                ));
+            }
+        }
+    }
+
+    let stripped = strip_powershell_herestrings(command);
+    for raw_seg in split_shell_segments(&stripped) {
+        let seg = raw_seg.trim();
+        if seg.is_empty() || seg.starts_with('#') {
+            continue;
+        }
+
+        let tokens = peel_leading_wrappers(&shell_tokens(seg));
+        if tokens.is_empty() {
+            continue;
+        }
+
+        if let Some(proc_reason) = check_process_kill_tokens(&tokens) {
+            return Some(proc_reason);
+        }
+
+        if let Some(git_reason) = check_git_tokens(&tokens, config, allow_remote) {
+            return Some(git_reason);
+        }
+
+        let normalized_seg = tokens.join(" ");
+        for (re, reason) in &custom_compiled {
+            if re.is_match(seg) || re.is_match(&normalized_seg) {
+                return Some(reason.clone());
+            }
+        }
+    }
+    None
+}
+
+fn peel_leading_wrappers(tokens: &[String]) -> Vec<String> {
+    let mut idx = 0usize;
+    while idx < tokens.len() {
+        let tok = tokens[idx].as_str();
+        let lower = tok.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "&" | "."
+                | "if"
+                | "then"
+                | "else"
+                | "elif"
+                | "fi"
+                | "do"
+                | "done"
+                | "while"
+                | "until"
+                | "command"
+                | "nohup"
+                | "call"
+                | "env"
+        ) {
+            idx += 1;
+            continue;
+        }
+        if lower == "sudo" {
+            idx += 1;
+            while idx < tokens.len() && tokens[idx].starts_with('-') {
+                let flag = tokens[idx].as_str();
+                if matches!(
+                    flag,
+                    "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-r" | "-t" | "-U"
+                ) {
+                    idx += 2;
+                } else {
+                    idx += 1;
+                }
+            }
+            continue;
+        }
+        if tok.contains('=') && !tok.starts_with('-') && !tok.contains(['/', '\\']) {
+            idx += 1;
+            continue;
+        }
+        break;
+    }
+    tokens[idx..].to_vec()
+}
+
+fn exe_stem_lower(token: &str) -> String {
+    let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
+    let lower = base.to_ascii_lowercase();
+    lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".cmd"))
+        .or_else(|| lower.strip_suffix(".bat"))
+        .unwrap_or(&lower)
+        .to_string()
+}
+
+fn check_process_kill_tokens(tokens: &[String]) -> Option<String> {
+    let exe = exe_stem_lower(&tokens[0]);
+    let args = &tokens[1..];
+    match exe.as_str() {
+        "stop-process" => {
+            for arg in args {
+                let lower = arg.to_ascii_lowercase();
+                let flag = lower.split(':').next().unwrap_or(&lower);
+                let is_name_alias = flag.starts_with("-n")
+                    || (flag.starts_with("-p") && !"-passthru".starts_with(flag));
+                if is_name_alias {
+                    return Some(
+                        "Name-based `Stop-Process -Name`/`-ProcessName` is forbidden; use `Stop-Process -Id <PID>`."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        "taskkill" => {
+            for arg in args {
+                let lower = arg.to_ascii_lowercase();
+                if lower == "/im"
+                    || lower == "-im"
+                    || lower.starts_with("/im:")
+                    || lower.starts_with("-im:")
+                {
+                    return Some(
+                        "Name-based `taskkill /IM` is forbidden; terminate only a verified owned PID."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        "pkill" | "killall" => {
+            return Some(
+                "Name-based `pkill`/`killall` is forbidden; terminate only a verified owned PID."
+                    .to_string(),
+            );
+        }
+        _ => {}
+    }
+    None
+}
+
+fn check_git_tokens(
+    tokens: &[String],
+    config: &HarnessConfig,
+    allow_remote: bool,
+) -> Option<String> {
+    if exe_stem_lower(&tokens[0]) != "git" {
+        return None;
+    }
+    let mut idx = 1usize;
+
+    // Skip global git options before subcommand.
+    while idx < tokens.len() {
+        let tok = tokens[idx].as_str();
+        if matches!(
+            tok,
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace"
+        ) {
+            idx += 2;
+        } else if tok.starts_with('-') {
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+    if idx >= tokens.len() {
+        return None;
+    }
+
+    let subcmd = tokens[idx].as_str();
+    let args = &tokens[idx + 1..];
+
+    match subcmd {
+        "push" | "fetch" if !allow_remote => {
+            let env_hint = config.guardrails.allow_git_remote_env.trim();
+            let env_label = if env_hint.is_empty() {
+                "AGENT_ALLOW_GIT_REMOTE"
+            } else {
+                env_hint
+            };
+            return Some(format!(
+                "`git {subcmd}` is disabled by harness policy (set {env_label}=1 only on explicit user instruction)."
+            ));
+        }
+        "stash" => {
+            let allowed_read_only = matches!(
+                args.first().map(String::as_str),
+                Some("list" | "show" | "-h" | "--help")
+            );
+            if !allowed_read_only {
+                return Some(
+                    "`git stash` mutations are forbidden by harness policy; keep or commit work explicitly."
+                        .to_string(),
+                );
+            }
+        }
+        "checkout" | "switch" => {
+            if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+                return None;
+            }
+            let pre_dash: Vec<&str> = args
+                .iter()
+                .take_while(|a| a.as_str() != "--")
+                .map(String::as_str)
+                .collect();
+
+            let mut create_idx = None;
+            for (k, &a) in pre_dash.iter().enumerate() {
+                if matches!(a, "-b" | "-B" | "-c" | "-C" | "--create" | "--force-create") {
+                    create_idx = Some(k);
+                    break;
+                }
+            }
+
+            if let Some(k) = create_idx {
+                if let Some(&new_branch) = pre_dash.get(k + 1) {
+                    if is_protected_branch(new_branch, &config.guardrails.protected_branches) {
+                        return Some(format!(
+                            "Creating or force-resetting protected branch `{new_branch}` is forbidden by harness policy."
+                        ));
+                    }
+                }
+            } else {
+                for &r in pre_dash.iter().filter(|a| !a.starts_with('-')) {
+                    if is_protected_branch(r, &config.guardrails.protected_branches) {
+                        return Some(format!(
+                            "Switching directly onto protected branch `{r}` is forbidden by harness policy."
+                        ));
+                    }
+                }
+            }
+        }
+        "branch" => {
+            let mutates = args.iter().any(|a| {
+                matches!(
+                    a.as_str(),
+                    "-d" | "-D" | "--delete" | "-f" | "-F" | "--force" | "-m" | "-M" | "--move"
+                )
+            });
+            if mutates {
+                for a in args.iter().filter(|a| !a.starts_with('-')) {
+                    if is_protected_branch(a, &config.guardrails.protected_branches) {
+                        return Some(format!(
+                            "Mutating or deleting protected branch `{a}` is forbidden by harness policy."
+                        ));
+                    }
+                }
+            }
+        }
+        "reset" => {
+            for a in args.iter().take_while(|a| a.as_str() != "--") {
+                if is_protected_branch(a, &config.guardrails.protected_branches) {
+                    return Some(format!(
+                        "Resetting involving protected branch `{a}` is forbidden by harness policy."
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
+fn is_protected_branch(candidate: &str, protected: &[String]) -> bool {
+    let trimmed = candidate
+        .strip_prefix("refs/heads/")
+        .or_else(|| candidate.strip_prefix("origin/"))
+        .unwrap_or(candidate);
+    protected.iter().any(|p| p == trimmed || p == candidate)
+}
+
+fn strip_powershell_herestrings(input: &str) -> String {
+    let normalized = input.replace("\r\n", "\n");
+    let mut out = String::with_capacity(normalized.len());
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed_end = line.trim_end();
+        let closer = if trimmed_end.ends_with("@'") {
+            Some("'@")
+        } else if trimmed_end.ends_with("@\"") {
+            Some("\"@")
+        } else {
+            None
+        };
+
+        out.push_str(line);
+        out.push('\n');
+        i += 1;
+
+        if let Some(end_marker) = closer {
+            while i < lines.len() {
+                if lines[i].trim_start().starts_with(end_marker) {
+                    out.push_str(end_marker);
+                    out.push('\n');
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn split_shell_segments(input: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && in_double && i + 1 < chars.len() {
+            current.push(c);
+            current.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if c == '\'' && !in_double {
+            in_single = !in_single;
+            current.push(c);
+            i += 1;
+            continue;
+        }
+        if c == '"' && !in_single {
+            in_double = !in_double;
+            current.push(c);
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double {
+            if matches!(c, '\n' | ';' | '(' | ')' | '{' | '}') {
+                segments.push(std::mem::take(&mut current));
+                i += 1;
+                continue;
+            }
+            if (c == '&' && i + 1 < chars.len() && chars[i + 1] == '&')
+                || (c == '|' && i + 1 < chars.len() && chars[i + 1] == '|')
+            {
+                segments.push(std::mem::take(&mut current));
+                i += 2;
+                continue;
+            }
+            if c == '|' {
+                segments.push(std::mem::take(&mut current));
+                i += 1;
+                continue;
+            }
+            if c == '&' {
+                let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+                let is_redirect = matches!(prev, Some('>' | '<'))
+                    || (i + 1 < chars.len()
+                        && chars[i + 1].is_ascii_digit()
+                        && matches!(prev, Some('>')));
+                if !is_redirect && !current.trim().is_empty() {
+                    segments.push(std::mem::take(&mut current));
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        current.push(c);
+        i += 1;
+    }
+    if !current.trim().is_empty() {
+        segments.push(current);
+    }
+    segments
+}
+
+fn shell_tokens(seg: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let chars: Vec<char> = seg.chars().collect();
+    let mut i = 0usize;
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if c == '"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double && c.is_whitespace() {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+            i += 1;
+            continue;
+        }
+        cur.push(c);
+        i += 1;
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+pub fn cmd_normalize_lf(repo_root: &Path, staged: bool) -> i32 {
+    ensure_unix_hook_exec_bits(repo_root);
+    let config = HarnessConfig::load(repo_root).unwrap_or_default();
+    let candidates = if staged {
+        match git::run_git(
+            repo_root,
+            &["diff", "--cached", "--name-only", "--diff-filter=ACM"],
+        ) {
+            Ok(out) => out
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                return 1;
+            }
+        }
+    } else {
+        match git::run_git(repo_root, &["status", "--porcelain", "-uall"]) {
+            Ok(out) => out
+                .lines()
+                .filter_map(parse_porcelain_path)
+                .collect::<Vec<_>>(),
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                return 1;
+            }
+        }
+    };
+
+    let mut changed_rel = Vec::new();
+    for rel in candidates {
+        let rel_posix = rel.replace('\\', "/");
+        let full = repo_root.join(rel_posix.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if staged {
+            if !should_normalize_rel_ext(&rel_posix, &config.guardrails.skip_lf_prefixes) {
+                continue;
+            }
+            if let Some(mode) = git::staged_file_mode(repo_root, &rel_posix) {
+                if mode == "120000" {
+                    continue;
+                }
+                let has_unstaged = git::has_unstaged_changes(repo_root, &rel_posix);
+                let mut file_changed = false;
+                let spec = format!(":{rel_posix}");
+                if let Ok(staged_bytes) = git::run_git_bytes(repo_root, &["show", &spec]) {
+                    if let Some(norm_staged) = normalize_bytes_to_lf(&staged_bytes) {
+                        if let Err(e) =
+                            git::update_index_blob(repo_root, &mode, &rel_posix, &norm_staged)
+                        {
+                            eprintln!("ERROR: {e}");
+                            return 1;
+                        }
+                        file_changed = true;
+                    }
+                }
+                if !has_unstaged && is_regular_non_symlink(&full) {
+                    match normalize_file_to_lf(&full) {
+                        Ok(true) => file_changed = true,
+                        Ok(false) => {}
+                        Err(e) => {
+                            eprintln!("ERROR: {e}");
+                            return 1;
+                        }
+                    }
+                }
+                if file_changed {
+                    changed_rel.push(rel_posix);
+                }
+            }
+        } else if should_normalize_path(&rel_posix, &full, &config.guardrails.skip_lf_prefixes) {
+            match normalize_file_to_lf(&full) {
+                Ok(true) => changed_rel.push(rel_posix),
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("ERROR: {e}");
+                    return 1;
+                }
+            }
+        }
+    }
+
+    if !changed_rel.is_empty() {
+        println!(
+            "Normalized CRLF -> LF in {} file(s): {}",
+            changed_rel.len(),
+            changed_rel.join(", ")
+        );
+    }
+    0
+}
+
+fn parse_porcelain_path(line: &str) -> Option<String> {
+    if line.len() <= 3 {
+        return None;
+    }
+    let mut entry = line[3..].trim();
+    if let Some((_, renamed)) = entry.split_once(" -> ") {
+        entry = renamed.trim();
+    }
+    let unquoted = entry.trim_matches('"');
+    if unquoted.is_empty() {
+        None
+    } else {
+        Some(unquoted.to_string())
+    }
+}
+
+fn is_regular_non_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_file() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+fn ensure_unix_hook_exec_bits(repo_root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let rels = [
+        ".githooks/pre-commit",
+        ".githooks/post-merge",
+        "scripts/fast-gates.sh",
+        "scripts/new-ui-acceptance-bench.sh",
+    ];
+    for rel in rels {
+        let p = repo_root.join(rel);
+        if let Ok(meta) = fs::symlink_metadata(&p) {
+            if meta.file_type().is_file() && !meta.file_type().is_symlink() {
+                let mut perms = meta.permissions();
+                let mode = perms.mode();
+                if mode & 0o111 == 0 {
+                    perms.set_mode(mode | 0o755);
+                    let _ = fs::set_permissions(&p, perms);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn ensure_unix_hook_exec_bits(_repo_root: &Path) {}
+
+fn should_normalize_rel_ext(rel_posix: &str, skip_prefixes: &[String]) -> bool {
+    for prefix in skip_prefixes {
+        let norm_prefix = prefix.replace('\\', "/");
+        if !norm_prefix.is_empty() && rel_posix.starts_with(&norm_prefix) {
+            return false;
+        }
+    }
+    let ext = Path::new(rel_posix)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    !BINARY_OR_CRLF_SKIP_EXTS.contains(&ext.as_str())
+}
+
+fn should_normalize_path(rel_posix: &str, full_path: &Path, skip_prefixes: &[String]) -> bool {
+    is_regular_non_symlink(full_path) && should_normalize_rel_ext(rel_posix, skip_prefixes)
+}
+
+fn normalize_bytes_to_lf(data: &[u8]) -> Option<Vec<u8>> {
+    if !data.contains(&b'\r') {
+        return None;
+    }
+    let probe_len = data.len().min(8_192);
+    if data[..probe_len].contains(&0) {
+        return None;
+    }
+
+    let mut normalized = Vec::with_capacity(data.len());
+    let mut i = 0usize;
+    while i < data.len() {
+        if data[i] == b'\r' {
+            normalized.push(b'\n');
+            if i + 1 < data.len() && data[i + 1] == b'\n' {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        } else {
+            normalized.push(data[i]);
+            i += 1;
+        }
+    }
+
+    if normalized == data {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+pub fn normalize_file_to_lf(path: &Path) -> Result<bool, String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("failed to stat {}: {e}", path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Ok(false);
+    }
+    let perms = meta.permissions();
+    let data = fs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    let Some(normalized) = normalize_bytes_to_lf(&data) else {
+        return Ok(false);
+    };
+
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("target");
+    let tmp = path.with_file_name(format!(".{file_name}.{}.lf_tmp", std::process::id()));
+    fs::write(&tmp, &normalized).map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
+    let _ = fs::set_permissions(&tmp, perms);
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed to replace {}: {e}", path.display()));
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{ApprovalRuleConfig, DenyRuleConfig};
+
+    #[test]
+    fn approval_guidance_matches_content_bound_environment_contract() {
+        let mut cfg = HarnessConfig::default();
+        cfg.guardrails.approval_required_env = "AGENT_CTL_TEST_APPROVAL_CONTENT_BOUND".to_string();
+        cfg.guardrails.approval_rules.push(ApprovalRuleConfig {
+            pattern: r"physical\s+action".to_string(),
+            reason: "Physical action requires approval.".to_string(),
+        });
+        let command = "physical action: deploy production";
+
+        std::env::set_var(&cfg.guardrails.approval_required_env, "1");
+        let denial = check_shell_command(command, &cfg, false).unwrap();
+        assert!(denial.contains("case-insensitive substring"));
+        assert!(denial.contains("at least 8 characters"));
+
+        std::env::set_var(&cfg.guardrails.approval_required_env, "PHYSICAL ACTION");
+        assert!(check_shell_command(command, &cfg, false).is_none());
+
+        std::env::set_var(
+            &cfg.guardrails.approval_required_env,
+            "different-approved-command",
+        );
+        assert!(check_shell_command(command, &cfg, false).is_some());
+
+        std::env::remove_var(&cfg.guardrails.approval_required_env);
+    }
+
+    #[test]
+    fn blocks_named_process_kills_and_stash_mutations() {
+        let cfg = HarnessConfig::default();
+        assert!(check_shell_command("Stop-Process -Name cargo", &cfg, false).is_some());
+        assert!(check_shell_command("Stop-Process -Id 1234", &cfg, false).is_none());
+        assert!(check_shell_command("taskkill /F /IM node.exe", &cfg, false).is_some());
+        assert!(check_shell_command("git stash", &cfg, false).is_some());
+        assert!(check_shell_command("git stash pop", &cfg, false).is_some());
+        assert!(check_shell_command("git stash list", &cfg, false).is_none());
+        assert!(check_shell_command("git stash show -p", &cfg, false).is_none());
+    }
+
+    #[test]
+    fn blocks_protected_branches_and_iac_deny_rules_even_in_pipes() {
+        let mut cfg = HarnessConfig::default();
+        cfg.guardrails.deny_rules.push(DenyRuleConfig {
+            pattern: r"(?i)^\s*(?:&\s*)?terraform(?:\.exe)?\s+destroy\b".to_string(),
+            reason: "terraform destroy is blocked".to_string(),
+        });
+
+        assert!(check_shell_command("git switch main", &cfg, false).is_some());
+        assert!(check_shell_command("git switch -c feat/test main", &cfg, false).is_none());
+        assert!(check_shell_command("git branch -D master", &cfg, false).is_some());
+        assert!(check_shell_command("echo yes | terraform destroy", &cfg, false).is_some());
+        assert!(check_shell_command("git push origin feat/x", &cfg, false).is_some());
+        assert!(check_shell_command("git push origin feat/x", &cfg, true).is_none());
+    }
+
+    #[test]
+    fn ignores_herestring_body_false_positives() {
+        let cfg = HarnessConfig::default();
+        let cmd = "@'\nStop-Process -Name fake\ngit stash pop\n'@ | Set-Content notes.txt";
+        assert!(check_shell_command(cmd, &cfg, false).is_none());
+    }
+
+    #[test]
+    fn blocks_subshells_background_aliases_force_checkout_and_wrappers() {
+        let mut cfg = HarnessConfig::default();
+        cfg.guardrails.deny_rules.push(DenyRuleConfig {
+            pattern: r"(?i)^\s*(?:[\w./\\:-]+[\\/])?(?:terraform|tofu)(?:\.exe)?\s+destroy\b"
+                .to_string(),
+            reason: "terraform destroy is blocked".to_string(),
+        });
+
+        assert!(check_shell_command("echo ok & git push origin main", &cfg, false).is_some());
+        assert!(check_shell_command("(git push)", &cfg, false).is_some());
+        assert!(check_shell_command(
+            "if ($true) { Stop-Process -ProcessName explorer }",
+            &cfg,
+            false
+        )
+        .is_some());
+        assert!(check_shell_command("Stop-Process -N notepad", &cfg, false).is_some());
+        assert!(check_shell_command("Stop-Process -Id 42 -PassThru", &cfg, false).is_none());
+        assert!(check_shell_command("git checkout -B main", &cfg, false).is_some());
+        assert!(check_shell_command("git switch -C master", &cfg, false).is_some());
+        assert!(check_shell_command("sudo /usr/bin/terraform destroy", &cfg, false).is_some());
+    }
+}
