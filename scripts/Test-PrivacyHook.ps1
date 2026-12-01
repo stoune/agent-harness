@@ -152,6 +152,8 @@ function Remove-WorkspaceParentSafely {
     }
 }
 
+$testFailure = $null
+
 try {
     Assert-True (Test-Path -LiteralPath $AgentCtl -PathType Leaf) 'Build the standalone agent-ctl release executable before this test.'
     Assert-True (Test-Path -LiteralPath $TargetRoot -PathType Container) 'Expected the existing agent-ctl target directory.'
@@ -241,11 +243,25 @@ try {
     $headCheck = Invoke-NativeCapture $Git.Source @('-C', $Fixture, 'rev-parse', '--verify', 'HEAD') $RepoRoot
     Assert-True ($headCheck.Code -ne 0) 'The isolated hook test must not create a Git commit.'
     Write-Host 'Privacy hook forwarding test passed.'
+} catch {
+    $testFailure = $_
+    throw
 } finally {
+    $cleanupErrors = @()
+
     try {
         Remove-PrivacyFixtureSafely
+    } catch {
+        $cleanupErrors += "Fixture cleanup: $($_.Exception.Message)"
+    }
+
+    try {
         Remove-WorkspaceParentSafely
-    } finally {
+    } catch {
+        $cleanupErrors += "Workspace cleanup: $($_.Exception.Message)"
+    }
+
+    try {
         Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object {
             Remove-Item -LiteralPath "Env:\$($_.Name)" -ErrorAction SilentlyContinue
         }
@@ -256,5 +272,15 @@ try {
         [Environment]::SetEnvironmentVariable('HOME', $OriginalHome, 'Process')
         [Environment]::SetEnvironmentVariable('USERPROFILE', $OriginalUserProfile, 'Process')
         [Environment]::SetEnvironmentVariable('AGENT_APPROVED_GIT_IDENTITIES', $OriginalApproval, 'Process')
+    } catch {
+        $cleanupErrors += "Environment cleanup: $($_.Exception.Message)"
+    }
+
+    if ($cleanupErrors.Count -gt 0) {
+        $cleanupMessage = "Privacy hook test cleanup failed: $($cleanupErrors -join '; ')"
+        if ($null -eq $testFailure) {
+            throw $cleanupMessage
+        }
+        Write-Warning $cleanupMessage
     }
 }

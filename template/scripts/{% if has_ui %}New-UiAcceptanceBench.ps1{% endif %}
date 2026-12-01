@@ -36,7 +36,7 @@ function ConvertTo-DataUri([string]$ImagePath) {
 
 $refUri = ConvertTo-DataUri $Reference
 $candUri = ConvertTo-DataUri $Candidate
-$titleJson = $Title | ConvertTo-Json -Compress
+$titleJson = ($Title | ConvertTo-Json -Compress).Replace('<', '\u003c')
 $refJson = $refUri | ConvertTo-Json -Compress
 $candJson = $candUri | ConvertTo-Json -Compress
 
