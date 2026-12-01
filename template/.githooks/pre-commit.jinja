@@ -5,7 +5,11 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:
 
 if command -v agent-ctl >/dev/null 2>&1; then
   agent-ctl hook normalize-lf --staged
-  agent-ctl privacy scan --staged
+  if [ -n "${AGENT_APPROVED_GIT_IDENTITIES:-}" ]; then
+    agent-ctl privacy scan --staged --approve-git-identities "$AGENT_APPROVED_GIT_IDENTITIES"
+  else
+    agent-ctl privacy scan --staged
+  fi
 {% if use_sharded_roadmap %}  agent-ctl plan sync --from-index
   agent-ctl plan validate >/dev/null
 {% endif %}else
