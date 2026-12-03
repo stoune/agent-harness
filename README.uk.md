@@ -90,6 +90,25 @@ sh ./scripts/fast-gates.sh
 
 При `agent_targets=opencode` згенерований `.opencode/opencode.json` підключає project skills та файли інструкцій. OpenCode завантажує налаштовані файли інструкцій у кожній сесії та не застосовує їхні метадані `applyTo` для вибору інструкцій за файлами. Запускайте OpenCode з кореня репозиторію; сумісність tool hooks поки не входить до цього профілю.
 
+### Локальна Gemma 4 E2B на Intel Mac (опційно)
+
+Для Intel Mac можна використати [Unsloth Studio](https://unsloth.ai/docs/new/studio/install): документація Unsloth зазначає підтримку Intel macOS 12+ і GGUF inference через llama.cpp без GPU. Це не Docker Model Runner. Підтримка конкретної конфігурації Late 2013 з OpenCore Legacy Patcher тут не перевірена.
+
+1. Встановіть Unsloth Studio за [офіційною інструкцією](https://unsloth.ai/docs/new/studio/install).
+2. Із кореня цього репозиторію запустіть один із режимів:
+
+```sh
+# Відкрити Unsloth Studio з Gemma 4 E2B:
+sh ./scripts/run-gemma4-e2b-studio.sh
+
+# Запустити OpenCode із Gemma 4 E2B:
+sh ./scripts/run-gemma4-e2b-opencode.sh
+```
+
+Скрипти використовують `unsloth/gemma-4-E2B-it-qat-GGUF:UD-Q4_K_XL` — 4-bit QAT GGUF, що підходить для обмеженої пам'яті. Для режиму OpenCode потрібен встановлений OpenCode CLI; `--disable-tools` вимикає інструменти на стороні Unsloth, щоб OpenCode міг застосовувати власні інструменти для роботи з файлами. Для іншої моделі можна задати змінну `UNSLOTH_MODEL`.
+
+На CPU генерація може бути повільною, а довгий контекст збільшує використання пам'яті. Перевірте доступну пам'ять і швидкість на своєму Mac; ці скрипти не підтверджують сумісність OCLP чи продуктивність конкретної моделі Late 2013. Докладніше: [Gemma 4 для Unsloth](https://unsloth.ai/docs/models/gemma-4) та [підключення OpenCode](https://unsloth.ai/docs/integrations/opencode).
+
 ## Підтримувані стеки та клієнти агентів
 
 - **Модулі стеків:** Kotlin (`JVM` та `Android`), Rust, Python, TypeScript / Web, Infrastructure as Code (`Terraform` / `Terragrunt` / `YAML`), а також UI-інструменти (`Google Stitch` + автономний HTML-стенд порівняння верстки).

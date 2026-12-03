@@ -90,6 +90,25 @@ This is a native canvas for hosts that support Copilot SDK Extensions. OpenCode 
 
 With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. Start OpenCode at the repository root; tool-hook parity is not included.
 
+### Optional: Gemma 4 E2B on an Intel Mac
+
+[Unsloth Studio](https://unsloth.ai/docs/new/studio/install) documents support for Intel Macs running macOS 12 or newer and runs GGUF models through llama.cpp without requiring a GPU. This is separate from Docker Model Runner. OpenCore Legacy Patcher on a specific Late 2013 Mac has not been tested here.
+
+1. Install Unsloth Studio using its [official instructions](https://unsloth.ai/docs/new/studio/install).
+2. From this repository's root, run one of these modes:
+
+```sh
+# Open Unsloth Studio with Gemma 4 E2B:
+sh ./scripts/run-gemma4-e2b-studio.sh
+
+# Launch OpenCode with Gemma 4 E2B:
+sh ./scripts/run-gemma4-e2b-opencode.sh
+```
+
+The scripts use `unsloth/gemma-4-E2B-it-qat-GGUF:UD-Q4_K_XL`, a 4-bit QAT GGUF suitable for a memory-constrained machine. The OpenCode mode requires the OpenCode CLI; `--disable-tools` turns off Unsloth-side tools so OpenCode can use its own file-editing tools. Set `UNSLOTH_MODEL` to use another model.
+
+CPU inference may be slow, and long context increases memory use. Check available memory and performance on your Mac; these scripts do not verify OCLP compatibility or performance on a specific Late 2013 model. See [Gemma 4 for Unsloth](https://unsloth.ai/docs/models/gemma-4) and [Unsloth with OpenCode](https://unsloth.ai/docs/integrations/opencode) for details.
+
 ## Supported Stacks & Agent Clients
 
 - **Capability Packs:** Kotlin (`JVM` & `Android`), Rust, Python, TypeScript / Web, Infrastructure as Code (`Terraform` / `Terragrunt` / `YAML`), and UI workflows (`Google Stitch` + standalone HTML visual diff bench).

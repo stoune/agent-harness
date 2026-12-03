@@ -14,4 +14,5 @@
 | [`T-005`](./tasks/T-005.md) | `P1` | `done` (2026-12-03) | — | **Project task canvas** — Add a workspace canvas to browse project task cards and update their status. |
 | [`T-006`](./tasks/T-006.md) | `P1` | `done` (2026-12-03) | — | **Add pre-push branch allowlist hook** — Add pre-push branch allowlist hook |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
+| [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
 <!-- END GENERATED TASKS -->
