@@ -5,3 +5,4 @@
 *.lf_tmp
 .DS_Store
 Thumbs.db
+.github/extensions/*/.source-write.lock
