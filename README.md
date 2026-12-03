@@ -1,6 +1,9 @@
 # Набір інструментів для агентної розробки з усталеними підходами (`agent-harness`)
 
 > **[Українська документація (README.uk.md)](./README.uk.md)** | **[Technical Reference (docs/reference.md)](./docs/reference.md)** | **[Decision Log (docs/decisions.md)](./docs/decisions.md)**
+> **🇺🇦 Support Ukraine's Armed Forces:** [Donate to Come Back Alive](https://savelife.in.ua/en/donate-en/)
+
+[![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner2-direct.svg)](https://vshymanskyy.github.io/StandWithUkraine/)
 
 ## What It Is
 
@@ -139,3 +142,11 @@ This repository follows its own simplified `lite` workflow without splitting doc
 ## License
 
 [MIT](./LICENSE)
+
+## Support Ukraine 🇺🇦
+
+Ukraine is defending itself against a full-scale invasion. If you can, please
+support the Armed Forces of Ukraine by donating to
+[Come Back Alive (Повернись живим)](https://savelife.in.ua/en/donate-en/).
+
+Слава Україні! Героям слава! (Glory to Ukraine! Glory to the Heroes!)

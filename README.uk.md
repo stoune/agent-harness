@@ -1,6 +1,9 @@
 # Набір інструментів для агентної розробки так як я це зараз бачу (`agent-harness`)
 
 > **[Canonical English Documentation (README.md)](./README.md)** | **[Технічний довідник (docs/reference.uk.md)](./docs/reference.uk.md)** | **[Журнал рішень (docs/decisions.md)](./docs/decisions.md)**
+> **🇺🇦 Підтримайте Збройні сили України:** [Донатити на Повернись живим](https://savelife.in.ua/donate/)
+
+[![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner2-direct.svg)](https://vshymanskyy.github.io/StandWithUkraine/)
 
 ## Що це
 
@@ -139,3 +142,11 @@ sh ./scripts/run-gemma4-e2b-opencode.sh
 ## Ліцензія
 
 [MIT](./LICENSE)
+
+## Підтримка України 🇺🇦
+
+Україна захищається від повномасштабного вторгнення. Якщо можете, підтримайте
+Збройні сили України, зробивши пожертву на
+[Повернись живим](https://savelife.in.ua/donate/).
+
+Слава Україні! Героям слава! (Glory to Ukraine! Glory to the Heroes!)
