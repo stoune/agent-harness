@@ -25,11 +25,25 @@ function Invoke-CheckedGit([string]$WorkDir, [string[]]$GitArgs) {
     }
 }
 
+function Assert-BlockedPush([string]$WorkDir, [string]$RefSpec, [string]$Scenario) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = & git -C $WorkDir push push-test $RefSpec 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    Assert-True ($exitCode -ne 0) "pre-push hook allowed $Scenario"
+    Assert-True (($output -join "`n").Contains('Blocked push to')) "pre-push hook did not explain the rejection for $Scenario"
+}
+
 try {
     New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
     $TemplateRepo = Join-Path $TempRoot 'template-src'
     $ProfileADir  = Join-Path $TempRoot 'kotlin-android-ui'
     $ProfileBDir  = Join-Path $TempRoot 'rust-iac'
+    $ProfileOpenCodeDir = Join-Path $TempRoot 'opencode-only'
 
     # 1. Stage a clean git-tagged copy of the template so `copier update` can resolve VCS tags.
     New-Item -ItemType Directory -Force -Path $TemplateRepo | Out-Null
@@ -40,7 +54,7 @@ try {
     Invoke-CheckedGit $TemplateRepo @('config', 'user.name', 'E2E Runner')
     Invoke-CheckedGit $TemplateRepo @('config', 'user.email', 'e2e@example.invalid')
     Invoke-CheckedGit $TemplateRepo @('add', '.')
-    Invoke-CheckedGit $TemplateRepo @('commit', '-q', '-m', 'chore: initial template v0.1.0')
+    Invoke-CheckedGit $TemplateRepo ('commit', '-q', '-m', 'chore: initial template v0.1.0')
     Invoke-CheckedGit $TemplateRepo @('tag', 'v0.1.0')
 
     # 2. Profile A: Pure Kotlin Android + UI (NO Python, NO Rust, NO IaC, NO TS).
@@ -72,6 +86,7 @@ try {
     $expectedA = @(
         '.copier-answers.yml',
         'AGENTS.md',
+        '.opencode\opencode.json',
         'CLAUDE.md',
         '.claude\settings.json',
         '.agent\rules\harness.md',
@@ -97,12 +112,17 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\learning'))) 'Profile A standard mode must not generate learning curricula'
     $standardAgents = Get-Content -Raw (Join-Path $ProfileADir 'AGENTS.md')
     Assert-True ($standardAgents.Contains('Planning Workflow (`standard` Mode)')) 'Profile A standard workflow changed unexpectedly'
+    Assert-True ($standardAgents.Contains('Use worktree-relative shell paths')) 'Generated instructions omit worktree-relative command paths'
+    Assert-True ($standardAgents.Contains('Never change paths to bypass an approval or access restriction')) 'Generated instructions omit permission boundaries'
     Assert-True (-not $standardAgents.Contains('Learning Workflow')) 'Profile A standard workflow contains tutor instructions'
     Assert-True ((Get-Content -Raw (Join-Path $ProfileADir 'CLAUDE.md')).Trim() -eq '@AGENTS.md') 'CLAUDE.md must import AGENTS.md'
     $claudeSettings = Get-Content -Raw (Join-Path $ProfileADir '.claude\settings.json') | ConvertFrom-Json
     Assert-True ($claudeSettings.hooks.PreToolUse[0].hooks[0].command.Contains('agent-ctl hook pre-tool-use')) 'Claude settings must invoke the native pre-tool-use guardrail'
     $antigravityRule = Get-Content -Raw (Join-Path $ProfileADir '.agent\rules\harness.md')
     Assert-True ($antigravityRule.Contains('trigger: always_on')) 'Antigravity rule must declare its always_on trigger'
+    $openCodeConfig = Get-Content -Raw (Join-Path $ProfileADir '.opencode\opencode.json') | ConvertFrom-Json
+    Assert-True ($openCodeConfig.skills -contains './.github/skills') 'OpenCode config must expose generated skills'
+    Assert-True ($openCodeConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode config must expose scoped instructions'
 
     # Verify strict absence of Python/Rust/IaC/TS artifacts and tool names.
     $forbiddenFilesA = @(
@@ -124,8 +144,8 @@ try {
     $pyOrRs = Get-ChildItem -Path $ProfileADir -Recurse -Include '*.py', '*.rs' -File -ErrorAction SilentlyContinue
     Assert-True ($null -eq $pyOrRs) 'Profile A must not contain any .py or .rs files'
 
-    $forbiddenTermsA = @('pyproject.toml', 'ruff', 'mypy', '.venv', 'tach', 'Cargo.toml', 'cargo ', 'clippy', 'deny.toml', 'terraform', 'biome')
-    foreach ($checkRel in @('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\pre-commit', '.ignore', '.editorconfig')) {
+    $forbiddenTermsA = @('pyproject.toml', 'ruff', 'mypy', 'ty check', 'python_type_checker', '.venv', 'tach', 'Cargo.toml', 'cargo ', 'clippy', 'deny.toml', 'terraform', 'biome')
+    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig', '.copier-answers.yml')) {
         $txt = Get-Content -Raw -Path (Join-Path $ProfileADir $checkRel)
         foreach ($term in $forbiddenTermsA) {
             Assert-True (-not $txt.Contains($term)) "Profile A file '$checkRel' leaked unrelated stack term '$term'"
@@ -162,11 +182,30 @@ try {
     $crlfCard = "---`r`nid: T-002`r`ntitle: Compose Home Screen`r`npriority: P0`r`nstatus: in_progress`r`ndepends_on: [T-001]`r`nupdated: 2026-11-28`r`nsummary: Implement stateless Compose screen`r`n---`r`n"
     [System.IO.File]::WriteAllText($task2Path, $crlfCard, [System.Text.UTF8Encoding]::new($false))
     Invoke-CheckedGit $ProfileADir @('add', '.')
-    Invoke-CheckedGit $ProfileADir @('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002')
+    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002')
     $roadmapAfterCommit = Get-Content -Raw (Join-Path $ProfileADir 'docs\roadmap.md')
     Assert-True ($roadmapAfterCommit.Contains('[`T-002`](./tasks/T-002.md)')) 'pre-commit hook did not sync T-002 into docs/roadmap.md'
     $t2Bytes = [System.IO.File]::ReadAllBytes($task2Path)
     Assert-True (-not ($t2Bytes -contains 13)) 'pre-commit hook did not normalize CRLF -> LF on T-002.md'
+
+    # Verify pre-push allows only the configured local and remote branch refs.
+    $PushRemoteDir = Join-Path $TempRoot 'push-allowlist.git'
+    Invoke-CheckedGit $TempRoot @('init', '--bare', $PushRemoteDir)
+    Invoke-CheckedGit $ProfileADir @('remote', 'add', 'push-test', $PushRemoteDir)
+    Invoke-CheckedGit $ProfileADir @('branch', 'main')
+    Invoke-CheckedGit $ProfileADir @('branch', 'feature/hook-test')
+    Invoke-CheckedGit $ProfileADir @('branch', 'bug/hook-test')
+    Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'main:refs/heads/main')
+    Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'feature/hook-test:refs/heads/feature/hook-test')
+    Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'bug/hook-test:refs/heads/bug/hook-test')
+
+    Assert-BlockedPush $ProfileADir 'main:refs/heads/other' 'a disallowed destination ref'
+    Assert-BlockedPush $ProfileADir 'feat/mobile-bootstrap:refs/heads/feature/disallowed-source' 'a disallowed source ref'
+    Invoke-CheckedGit $ProfileADir @('update-ref', 'refs/agents/pre-push-test', 'HEAD')
+    Assert-BlockedPush $ProfileADir 'refs/agents/pre-push-test:refs/heads/feature/agent-alias' 'an agent checkpoint ref'
+    Assert-BlockedPush $ProfileADir ':refs/heads/main' 'a branch deletion'
+    Invoke-CheckedGit $ProfileADir @('tag', 'pre-push-test')
+    Assert-BlockedPush $ProfileADir 'refs/tags/pre-push-test:refs/tags/pre-push-test' 'a tag push'
 
     # 3. Profile B: Rust + IaC + copier update 3-way merge verification.
     Write-Host '==> Testing Profile B: Rust + IaC + guardrails + copier update...'
@@ -217,8 +256,192 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'CLAUDE.md'))) 'Profile B should not generate CLAUDE.md for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.claude\settings.json'))) 'Profile B should not generate Claude settings for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.agent\rules\harness.md'))) 'Profile B should not generate Antigravity rules for the default target'
+    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.opencode\opencode.json'))) 'Profile B should not generate OpenCode config for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'config\konsist'))) 'Profile B should not contain Kotlin Konsist config'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'docs\ui-bench'))) 'Profile B should not contain UI bench'
+    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig')) {
+        $txt = Get-Content -Raw -Path (Join-Path $ProfileBDir $checkRel)
+        Assert-True (-not $txt.Contains('ty check')) "Profile B file '$checkRel' leaked the Python-only ty checker"
+        Assert-True (-not $txt.Contains('python_type_checker')) "Profile B file '$checkRel' leaked the Python-only checker option"
+    }
+
+    # Verify the OpenCode target generates its additive configuration without other client-specific profiles.
+    Write-Host '==> Testing OpenCode-only profile...'
+    New-Item -ItemType Directory -Force -Path $ProfileOpenCodeDir | Out-Null
+    & copier copy --trust --defaults `
+        -d project_name=opencode-only `
+        -d agent_targets=opencode `
+        $TemplateRepo $ProfileOpenCodeDir
+    if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for OpenCode profile' }
+    $openCodeOnlyConfig = Get-Content -Raw (Join-Path $ProfileOpenCodeDir '.opencode\opencode.json') | ConvertFrom-Json
+    Assert-True ($openCodeOnlyConfig.skills -contains './.github/skills') 'OpenCode-only config must expose generated skills'
+    Assert-True ($openCodeOnlyConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode-only config must expose scoped instructions'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir 'CLAUDE.md'))) 'OpenCode-only profile should not generate CLAUDE.md'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.agent\rules\harness.md'))) 'OpenCode-only profile should not generate Antigravity rules'
+
+    # 3. Verify Python type-checker selection and failure propagation with a fake uv executable.
+    Write-Host '==> Testing Python type-checker profiles (default, ty, both)...'
+    $FakeTools = Join-Path $TempRoot 'fake-python-tools'
+    New-Item -ItemType Directory -Force -Path $FakeTools | Out-Null
+    $RealUv = (Get-Command uv -ErrorAction Stop).Source
+    @'
+@echo off
+echo %*>>"%UV_LOG%"
+    if "%UV_FAIL_MATCH%"=="" exit /b 0
+    echo %* | findstr /C:"%UV_FAIL_MATCH%" >nul
+    if not errorlevel 1 exit /b 23
+exit /b 0
+'@ | Set-Content -Path (Join-Path $FakeTools 'uv.cmd') -Encoding ascii
+    @'
+@echo off
+echo tach %*>>"%UV_LOG%"
+exit /b 0
+'@ | Set-Content -Path (Join-Path $FakeTools 'tach.cmd') -Encoding ascii
+    @'
+@echo off
+echo mypy>>"%PATH_ONLY_LOG%"
+exit /b 0
+'@ | Set-Content -Path (Join-Path $FakeTools 'mypy.cmd') -Encoding ascii
+    @'
+@echo off
+echo ty>>"%PATH_ONLY_LOG%"
+exit /b 0
+'@ | Set-Content -Path (Join-Path $FakeTools 'ty.cmd') -Encoding ascii
+    $OriginalPath = $env:PATH
+    $env:PATH = "$FakeTools;$OriginalPath"
+    $env:UV_LOG = Join-Path $TempRoot 'python-checker.log'
+    $env:UV_FAIL_MATCH = '__never__'
+
+    foreach ($profile in @(
+        @{ Name = 'python-default'; Checker = 'default'; Selected = @('python -I -m mypy .'); Unselected = @('python -I -m ty check'); Failures = @('python -I -m mypy .') },
+        @{ Name = 'python-ty'; Checker = 'ty'; Selected = @('python -I -m ty check'); Unselected = @('python -I -m mypy .'); Failures = @('python -I -m ty check') },
+        @{ Name = 'python-both'; Checker = 'both'; Selected = @('python -I -m mypy .', 'python -I -m ty check'); Unselected = @(); Failures = @('python -I -m mypy .', 'python -I -m ty check') }
+    )) {
+        $pythonProfileDir = Join-Path $TempRoot $profile.Name
+        $copyArgs = @(
+            'copy', '--trust', '--defaults',
+            '-d', "project_name=$($profile.Name)",
+            '-d', 'stack_python=true'
+        )
+        if ($profile.Checker -ne 'default') {
+            $copyArgs += @('-d', "python_type_checker=$($profile.Checker)")
+        }
+        $copyArgs += @($TemplateRepo, $pythonProfileDir)
+        & copier @copyArgs
+        if ($LASTEXITCODE -ne 0) { throw "copier copy failed for $($profile.Name)" }
+        Invoke-CheckedGit $pythonProfileDir @('init', '-b', 'main')
+        Invoke-CheckedGit $pythonProfileDir @('config', 'user.name', 'Python checker E2E')
+        Invoke-CheckedGit $pythonProfileDir @('config', 'user.email', 'e2e@example.invalid')
+
+        $gatePath = Join-Path $pythonProfileDir 'scripts\Invoke-FastGates.ps1'
+        $gateText = Get-Content -Raw $gatePath
+        $skillText = Get-Content -Raw (Join-Path $pythonProfileDir '.github\skills\verify-python\SKILL.md')
+        $instructionsText = Get-Content -Raw (Join-Path $pythonProfileDir '.github\instructions\python.instructions.md')
+        Assert-True (-not (Test-Path (Join-Path $pythonProfileDir 'pyproject.toml'))) "$($profile.Name) unexpectedly generated pyproject.toml"
+        Assert-True (-not (Test-Path (Join-Path $pythonProfileDir 'uv.lock'))) "$($profile.Name) unexpectedly generated uv.lock"
+        Assert-True (-not $skillText.Contains('{%')) "$($profile.Name) skill contains unrendered Jinja"
+        Assert-True (-not $instructionsText.Contains('{%')) "$($profile.Name) Python instructions contain unrendered Jinja"
+        foreach ($selected in $profile.Selected) {
+            Assert-True ($gateText.Contains("uv run --locked $selected")) "$($profile.Name) omitted selected checker '$selected'"
+            Assert-True ($skillText.Contains("uv run --locked $selected")) "$($profile.Name) skill omitted selected checker '$selected'"
+            Assert-True ($instructionsText.Contains("uv run --locked $selected")) "$($profile.Name) instructions omitted selected checker '$selected'"
+        }
+        foreach ($unselected in $profile.Unselected) {
+            Assert-True (-not $gateText.Contains("uv run --locked $unselected")) "$($profile.Name) included unselected checker '$unselected'"
+            Assert-True (-not $skillText.Contains("uv run --locked $unselected")) "$($profile.Name) skill included unselected checker '$unselected'"
+            Assert-True (-not $instructionsText.Contains("uv run --locked $unselected")) "$($profile.Name) instructions included unselected checker '$unselected'"
+        }
+
+        # This test fixture enables the gate; Copier itself must not emit project configuration.
+        Set-Content -Path (Join-Path $pythonProfileDir 'pyproject.toml') -Value '[project]' -Encoding utf8
+        [System.IO.File]::WriteAllText($env:UV_LOG, '')
+        $env:UV_FAIL_MATCH = '__never__'
+        Push-Location $pythonProfileDir
+        try {
+            & (Get-Process -Id $PID).Path -NoLogo -NoProfile -File $gatePath
+            Assert-True ($LASTEXITCODE -eq 0) "$($profile.Name) FastGates failed with successful fake checkers"
+        } finally {
+            Pop-Location
+        }
+        $successLog = Get-Content -Raw $env:UV_LOG
+        foreach ($selected in $profile.Selected) {
+            Assert-True ($successLog.Contains("run --locked $selected")) "$($profile.Name) did not execute '$selected'"
+        }
+        foreach ($unselected in $profile.Unselected) {
+            Assert-True (-not $successLog.Contains("run --locked $unselected")) "$($profile.Name) executed unselected checker '$unselected'"
+        }
+
+        foreach ($failure in $profile.Failures) {
+            [System.IO.File]::WriteAllText($env:UV_LOG, '')
+            $env:UV_FAIL_MATCH = $failure
+            Push-Location $pythonProfileDir
+            try {
+                & (Get-Process -Id $PID).Path -NoLogo -NoProfile -File $gatePath
+                $gateExit = $LASTEXITCODE
+            } finally {
+                Pop-Location
+            }
+            Assert-True ($gateExit -ne 0) "$($profile.Name) hid the failing checker '$failure'"
+            $failureLog = Get-Content -Raw $env:UV_LOG
+            Assert-True ($failureLog.Contains("run --locked $failure")) "$($profile.Name) did not invoke failing checker '$failure'"
+            if ($profile.Checker -eq 'both' -and $failure -eq 'python -I -m mypy .') {
+                Assert-True (-not $failureLog.Contains('run --locked python -I -m ty check')) 'both continued after mypy failed'
+            }
+        }
+    }
+
+    # A PATH-only checker must not satisfy Python module execution in uv's project environment.
+    $pathOnlyDir = Join-Path $TempRoot 'python-path-only'
+    New-Item -ItemType Directory -Force -Path $pathOnlyDir | Out-Null
+    @'
+[project]
+name = "checker-path-only-probe"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv]
+package = false
+'@ | Set-Content -Path (Join-Path $pathOnlyDir 'pyproject.toml') -Encoding utf8
+    $env:PATH_ONLY_LOG = Join-Path $pathOnlyDir 'invoked.log'
+    $hadProjectEnvironment = Test-Path Env:\UV_PROJECT_ENVIRONMENT
+    $originalProjectEnvironment = $env:UV_PROJECT_ENVIRONMENT
+    $hadCacheDirectory = Test-Path Env:\UV_CACHE_DIR
+    $originalCacheDirectory = $env:UV_CACHE_DIR
+    $env:UV_PROJECT_ENVIRONMENT = Join-Path $pathOnlyDir '.venv'
+    $env:UV_CACHE_DIR = Join-Path $pathOnlyDir 'cache'
+    [System.IO.File]::WriteAllText($env:PATH_ONLY_LOG, '')
+    Push-Location $pathOnlyDir
+    try {
+        & $RealUv lock --offline *> $null
+        Assert-True ($LASTEXITCODE -eq 0) 'uv could not create the isolated PATH-only regression lockfile'
+        & $RealUv run --locked --offline python -I -c "print('ok')" *> $null
+        Assert-True ($LASTEXITCODE -eq 0) 'uv could not run Python in the isolated PATH-only regression environment'
+        foreach ($checker in @('mypy', 'ty')) {
+            Assert-True ($null -ne (Get-Command $checker -ErrorAction SilentlyContinue)) "PATH-only $checker fixture was not on PATH"
+            & $RealUv run --locked --offline python -I -m $checker --version *> $null
+            Assert-True ($LASTEXITCODE -ne 0) "PATH-only $checker incorrectly satisfied Python module execution"
+            Assert-True ((Get-Item $env:PATH_ONLY_LOG).Length -eq 0) "Python module execution invoked PATH-only $checker"
+        }
+    } finally {
+        Pop-Location
+        if ($hadProjectEnvironment) {
+            $env:UV_PROJECT_ENVIRONMENT = $originalProjectEnvironment
+        } else {
+            Remove-Item Env:\UV_PROJECT_ENVIRONMENT -ErrorAction SilentlyContinue
+        }
+        if ($hadCacheDirectory) {
+            $env:UV_CACHE_DIR = $originalCacheDirectory
+        } else {
+            Remove-Item Env:\UV_CACHE_DIR -ErrorAction SilentlyContinue
+        }
+    }
+    Remove-Item Env:\PATH_ONLY_LOG
+
+    $env:PATH = $OriginalPath
+    Remove-Item Env:\UV_LOG
+    Remove-Item Env:\UV_FAIL_MATCH
+    Write-Host '    Python checker selection and failure propagation passed.'
 
     # 4. Profile C: Learn mode with every beginner track enabled.
     Write-Host '==> Testing Profile C: Learn mode and selected curricula...'
@@ -327,13 +550,13 @@ try {
     Add-Content -Path $agentsB -Value "`n## Local Project Note`n- Gateway listens on port 8443 in dev.`n"
     & (Join-Path $ProfileBDir 'scripts\Invoke-FastGates.ps1')
     Invoke-CheckedGit $ProfileBDir @('add', '.')
-    Invoke-CheckedGit $ProfileBDir @('commit', '-q', '-m', 'chore: initial harness + local note')
+    Invoke-CheckedGit $ProfileBDir ('commit', '-q', '-m', 'chore: initial harness + local note')
 
     # Advance upstream template to v0.2.0 and run `copier update` in Profile B.
     $iacInstrTemplate = Join-Path $TemplateRepo 'template\.github\instructions\{% if stack_iac %}iac.instructions.md{% endif %}'
     Add-Content -Path $iacInstrTemplate -Value "`n- Keep state backends encrypted at rest.`n"
     Invoke-CheckedGit $TemplateRepo @('add', '.')
-    Invoke-CheckedGit $TemplateRepo @('commit', '-q', '-m', 'feat: add encrypted backend rule in v0.2.0')
+    Invoke-CheckedGit $TemplateRepo ('commit', '-q', '-m', 'feat: add encrypted backend rule in v0.2.0')
     Invoke-CheckedGit $TemplateRepo @('tag', 'v0.2.0')
 
     Push-Location $ProfileBDir
@@ -353,7 +576,7 @@ try {
     $updatedAnswers = Get-Content -Raw (Join-Path $ProfileBDir '.copier-answers.yml')
     Assert-True ($updatedAnswers.Contains('v0.2.0')) '.copier-answers.yml did not advance to v0.2.0'
 
-    Write-Host '==> All E2E checks (Profile A, Profile B, pre-commit, guardrails, copier update) PASSED!'
+    Write-Host '==> All E2E checks (Profile A, Profile B, pre-commit, pre-push, guardrails, copier update) PASSED!'
 } finally {
     if (Test-Path $TempRoot) {
         Remove-Item -Recurse -Force $TempRoot

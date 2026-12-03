@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+if command -v agent-ctl >/dev/null 2>&1; then
+  agent-ctl hook normalize-lf --staged
+  if [ -n "${AGENT_APPROVED_GIT_IDENTITIES:-}" ]; then
+    agent-ctl privacy scan --staged --approve-git-identities "$AGENT_APPROVED_GIT_IDENTITIES"
+  else
+    agent-ctl privacy scan --staged
+  fi
+  agent-ctl plan sync --from-index
+  agent-ctl plan validate >/dev/null
+else
+  echo "WARN: agent-ctl not found in PATH; install agent-ctl for LF normalization and roadmap sync." >&2
+fi
+
+if [ -f "agent-ctl/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+  if git diff --cached --name-only | grep -Eq '^agent-ctl/.*\.rs$'; then
+    cargo fmt --manifest-path agent-ctl/Cargo.toml --all -- --check
+  fi
+fi

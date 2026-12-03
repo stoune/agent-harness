@@ -7,7 +7,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-chmod +x .githooks/pre-commit .githooks/post-merge scripts/*.sh 2>/dev/null || true
+chmod +x .githooks/pre-commit .githooks/pre-push .githooks/post-merge scripts/*.sh 2>/dev/null || true
 
 if [ -e ".git" ]; then
   CURRENT_HOOKS="$(git config --get core.hooksPath || true)"
@@ -44,7 +44,9 @@ if [ -f "./pyproject.toml" ]; then
     tach check
     tach check-external
   fi
-  uv run --locked mypy . --no-error-summary >/dev/null
+{% if python_type_checker in ['mypy', 'both'] %}  uv run --locked python -I -m mypy . --no-error-summary
+{% endif %}{% if python_type_checker in ['ty', 'both'] %}  uv run --locked python -I -m ty check
+{% endif %}
 fi
 {% endif %}{% if stack_iac %}
 if find . -name '*.tf' -print | head -n 1 | grep -q . ; then

@@ -35,7 +35,7 @@ flowchart LR
 | Рівень | Де живе | Що входить |
 |---|---|---|
 | **Рівень 0 — Профіль користувача** | Глобальні налаштування IDE / агента | Особиста мова спілкування та формат відповідей — **не копіюються** у репозиторії. |
-| **Рівень 1 — `Core Pack`** | Кожен підключений проєкт | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{pre-commit,post-merge}`, скіл `/task`, таблиця `docs/decisions.md`, план `docs/roadmap.md` + `docs/tasks/<ID>.md` та скрипти швидких перевірок (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
+| **Рівень 1 — `Core Pack`** | Кожен підключений проєкт | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{pre-commit,pre-push,post-merge}`, скіл `/task`, таблиця `docs/decisions.md`, план `docs/roadmap.md` + `docs/tasks/<ID>.md` та скрипти швидких перевірок (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
 | **Рівень 2 — `Capability Packs`** | Вмикаються прапорцями під стек | Вузькі `.github/instructions/*.instructions.md` (`applyTo`), скіли `verify-*`, тести меж модулів та лінтери конкретного стеку. |
 
 ---
@@ -50,16 +50,19 @@ flowchart LR
 | `stack_kotlin` | `none` \| `jvm` \| `android` (`none`) | `settings.gradle.kts`, `build.gradle.kts`, `AndroidManifest.xml` | `kotlin.instructions.md`, `verify-kotlin`, ворота `detekt`, тест шарів **Konsist** (`config/konsist/ArchitectureKonsistTest.kt`) + приклад **Kotest Property**. |
 | `kotlin_base_package` | `str` (`com.example.app`) | При `stack_kotlin != 'none'` | Базовий пакет для правил `ArchitectureKonsistTest.kt`. |
 | `stack_rust` | `bool` (`false`) | `Cargo.toml` | `rust.instructions.md`, `deny.toml` (`cargo-deny`), `verify-rust`, ворота `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo deny`, `cargo modules`. |
-| `stack_python` | `bool` (`false`) | `pyproject.toml` | `python.instructions.md`, `tach.toml` (межі модулів), `verify-python`, ворота `uv run --locked ruff`, `tach`, `mypy`. |
+| `stack_python` | `bool` (`false`) | `pyproject.toml` | `python.instructions.md`, `tach.toml` (межі модулів), `verify-python`, ворота `uv run --locked ruff`, `tach` і вибраний засіб перевірки типів. |
+| `python_type_checker` | `mypy` \| `ty` \| `both` (`mypy`) | Лише коли `stack_python == true` | Вибирає `python -I -m mypy`, `python -I -m ty check` або обидва засоби в заблокованому Python-середовищі. Python-перевірки працюють за наявності `pyproject.toml`. Залежності, конфігурацію та область перевірки визначає сам проєкт; шаблон не створює `pyproject.toml` чи lock-файл. |
 | `python_src_root` | `str` (`src`) | При `stack_python == true` | Коренева директорія коду для `tach.toml`. |
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, блокування `destroy` і `apply -auto-approve` у `preToolUse`, ворота `terraform fmt`, `tflint`, `yamllint`, `trivy config`. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (цикли та шари), `verify-ts`, ворота `biome check`, `tsc --noEmit`, `depcruise`. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | Скіл `stitch-mockup-to-prd`, однофайловий HTML-стенд порівняння верстки (`onion-skin-template.html`) і `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | `AGENTS.md` спільний для всіх; додає `CLAUDE.md` + `.claude/settings.json` для `claude` та `.agent/rules/harness.md` для `antigravity`. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity` і `.opencode/opencode.json`, що підключає project skills та файли інструкцій до `opencode`. |
 | `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Якщо `!= 'en'` (наприклад, `uk`), вмикає `.github/instructions/documentation.instructions.md` (машинні правила англійською, документація для людей — мовою проєкту). |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні блокування у `$GIT_COMMON_DIR/agent-claims.json`. |
 | `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
+
+Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode; запускайте його з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті. Це не додає сумісності hooks або permissions OpenCode.
 
 ### Приклади пакетного виклику `copier` із термінала
 
@@ -75,9 +78,14 @@ copier copy --trust --defaults `
   -d project_name=edge-infra -d stack_rust=true -d stack_iac=true `
   <шлях-або-git-url-до-agent-harness> .
 
-# Python-сервіс (uv + ruff + tach + mypy)
+# Python-сервіс (uv + ruff + tach + типовий mypy)
 copier copy --trust --defaults `
   -d project_name=billing-service -d stack_python=true -d python_src_root=src `
+  <шлях-або-git-url-до-agent-harness> .
+
+# Вибір ty або обох засобів (проєкт має сам оголосити вибрані залежності)
+copier copy --trust --defaults `
+  -d project_name=billing-service -d stack_python=true -d python_type_checker=ty `
   <шлях-або-git-url-до-agent-harness> .
 
 # TypeScript / Web + UI-стенд
@@ -108,6 +116,7 @@ agent-ctl plan sync [--check] [--from-index]
 - Картки зберігаються окремо в `docs/tasks/<ID>.md`, тому паралельні агенти в різних `git worktree` не конфліктують.
 - Бронювання сесій (`claim` / `progress` / `release`) лежать у `$GIT_COMMON_DIR/agent-claims.json` поза Git-індексом.
 - `.githooks/pre-commit` автоматично викликає `plan sync --from-index` та `plan validate`, коли в коміті змінено задачі або індекс.
+- `.githooks/pre-push` дозволяє лише `main`, `feature/*` і `bug/*` як локальний source ref і віддалений destination ref. Хук блокує теги, видалення та інші refs, зокрема `refs/agents/*`. Це клієнтська перевірка: її можна обійти через `git push --no-verify` або вимкнення хуків; для невідворотної заборони налаштуйте серверні правила.
 
 ### Хуки, приватність та уроки (`hook`, `privacy`, `lesson`)
 

@@ -1,0 +1,22 @@
+---
+name: verify-python
+description: Run Python lint, format, module boundary, selected Python type checker, and targeted pytest checks via uv.
+---
+
+# Skill: Verify Python
+
+## Execution Order
+
+1. Lint and format check:
+   - `uv run --locked ruff check`
+   - `uv run --locked ruff format --check`
+2. Module and external dependency boundaries (if `tach` is installed):
+   - `tach check`
+   - `tach check-external`
+3. Static type verification using the project-selected checker:
+{% if python_type_checker in ['mypy', 'both'] %}   - `uv run --locked python -I -m mypy .`
+{% endif %}{% if python_type_checker in ['ty', 'both'] %}   - `uv run --locked python -I -m ty check`
+{% endif %}   - Keep checker dependencies, configuration, and scope in the consuming project's `pyproject.toml` and lockfile.
+4. Targeted tests covering modified behavior:
+   - `uv run --locked pytest -q <path/to/test_module.py>`
+5. Run `.\scripts\Invoke-FastGates.ps1` (or `./scripts/fast-gates.sh`) before finishing.

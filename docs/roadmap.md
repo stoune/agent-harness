@@ -9,4 +9,9 @@
 |---|---|---|---|---|
 | [`T-001`](./tasks/T-001.md) | `P1` | `done` (2026-11-30) | — | **Baseline modular harness and lite workflow** — Implement Copier template, native agent-ctl CLI, global skills, and simplified single-card workflow. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
+| [`T-003`](./tasks/T-003.md) | `P1` | `done` (2026-12-02) | — | **Add opt-in ty Python quality profile** — Add explicit ty checker selection without weakening existing default gates |
+| [`T-004`](./tasks/T-004.md) | `P1` | `done` (2026-12-02) | — | **Use worktree-relative commands** — Use worktree-relative commands |
+| [`T-005`](./tasks/T-005.md) | `P1` | `done` (2026-12-03) | — | **Project task canvas** — Add a workspace canvas to browse project task cards and update their status. |
+| [`T-006`](./tasks/T-006.md) | `P1` | `done` (2026-12-03) | — | **Add pre-push branch allowlist hook** — Add pre-push branch allowlist hook |
+| [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 <!-- END GENERATED TASKS -->

@@ -3,6 +3,7 @@
 set -eu
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+REAL_UV="$(command -v uv || true)"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -18,8 +19,120 @@ fail() {
   exit 1
 }
 
+assert_push_rejected() {
+  if push_output="$(git -C "$1" push push-test "$2" 2>&1)"; then
+    fail "pre-push hook allowed $3"
+  fi
+  printf '%s\n' "$push_output" | grep -q 'Blocked push to' || fail "pre-push hook did not explain the rejection for $3"
+}
+
 run_copier() {
   sh "$REPO_ROOT/scripts/invoke-copier.sh" "$@"
+}
+
+test_python_checker_profile() {
+  profile_name="$1"
+  checker="$2"
+  profile_dir="$TMP_ROOT/$profile_name"
+  mkdir -p "$profile_dir"
+
+  if [ "$checker" = "default" ]; then
+    (cd "$profile_dir" && run_copier copy --trust --defaults \
+      -d "project_name=$profile_name" \
+      -d stack_python=true \
+      "$TPL_REPO" .)
+  else
+    (cd "$profile_dir" && run_copier copy --trust --defaults \
+      -d "project_name=$profile_name" \
+      -d stack_python=true \
+      -d "python_type_checker=$checker" \
+      "$TPL_REPO" .)
+  fi
+
+  git -C "$profile_dir" init -q -b main
+  git -C "$profile_dir" config user.name "E2E Runner"
+  git -C "$profile_dir" config user.email "e2e@example.invalid"
+  [ ! -e "$profile_dir/pyproject.toml" ] || fail "$profile_name unexpectedly generated pyproject.toml"
+  [ ! -e "$profile_dir/uv.lock" ] || fail "$profile_name unexpectedly generated uv.lock"
+  skill_file="$profile_dir/.github/skills/verify-python/SKILL.md"
+  instructions_file="$profile_dir/.github/instructions/python.instructions.md"
+  [ -f "$skill_file" ] || fail "$profile_name is missing verify-python skill"
+  [ -f "$instructions_file" ] || fail "$profile_name is missing Python instructions"
+  if grep -Fq '{%' "$skill_file" || grep -Fq '{%' "$instructions_file"; then
+    fail "$profile_name contains unrendered Jinja in Python documentation"
+  fi
+
+  case "$checker" in
+    default)
+      grep -q 'uv run --locked python -I -m mypy .' "$profile_dir/scripts/fast-gates.sh" || fail "default profile omitted mypy"
+      grep -q 'uv run --locked python -I -m mypy .' "$skill_file" || fail "default skill omitted mypy"
+      grep -q 'uv run --locked python -I -m mypy .' "$instructions_file" || fail "default instructions omitted mypy"
+      if grep -q 'uv run --locked python -I -m ty check' "$profile_dir/scripts/fast-gates.sh"; then fail "default profile included ty"; fi
+      if grep -q 'uv run --locked python -I -m ty check' "$skill_file" || grep -q 'uv run --locked python -I -m ty check' "$instructions_file"; then fail "default Python docs included ty"; fi
+      ;;
+    ty)
+      grep -q 'uv run --locked python -I -m ty check' "$profile_dir/scripts/fast-gates.sh" || fail "ty profile omitted ty"
+      grep -q 'uv run --locked python -I -m ty check' "$skill_file" || fail "ty skill omitted ty"
+      grep -q 'uv run --locked python -I -m ty check' "$instructions_file" || fail "ty instructions omitted ty"
+      if grep -q 'uv run --locked python -I -m mypy .' "$profile_dir/scripts/fast-gates.sh"; then fail "ty profile included mypy"; fi
+      if grep -q 'uv run --locked python -I -m mypy .' "$skill_file" || grep -q 'uv run --locked python -I -m mypy .' "$instructions_file"; then fail "ty Python docs included mypy"; fi
+      ;;
+    both)
+      grep -q 'uv run --locked python -I -m mypy .' "$profile_dir/scripts/fast-gates.sh" || fail "both profile omitted mypy"
+      grep -q 'uv run --locked python -I -m ty check' "$profile_dir/scripts/fast-gates.sh" || fail "both profile omitted ty"
+      grep -q 'uv run --locked python -I -m mypy .' "$skill_file" || fail "both skill omitted mypy"
+      grep -q 'uv run --locked python -I -m ty check' "$skill_file" || fail "both skill omitted ty"
+      grep -q 'uv run --locked python -I -m mypy .' "$instructions_file" || fail "both instructions omitted mypy"
+      grep -q 'uv run --locked python -I -m ty check' "$instructions_file" || fail "both instructions omitted ty"
+      ;;
+  esac
+
+  # This test fixture enables the gate; Copier itself must not emit project configuration.
+  printf '[project]\n' > "$profile_dir/pyproject.toml"
+  UV_LOG="$TMP_ROOT/python-checker.log"
+  export UV_LOG
+  UV_FAIL_MATCH=__never__
+  export UV_FAIL_MATCH
+  : > "$UV_LOG"
+  if ! (cd "$profile_dir" && HOME="$FAKE_PY_HOME" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
+    fail "$profile_name FastGates failed with successful fake checkers"
+  fi
+  case "$checker" in
+    default)
+      grep -Fq 'run --locked python -I -m mypy .' "$UV_LOG" || fail "default profile did not execute mypy"
+      if grep -Fq 'run --locked python -I -m ty check' "$UV_LOG"; then fail "default profile executed ty"; fi
+      failures="python -I -m mypy ."
+      ;;
+    ty)
+      grep -Fq 'run --locked python -I -m ty check' "$UV_LOG" || fail "ty profile did not execute ty"
+      if grep -Fq 'run --locked python -I -m mypy .' "$UV_LOG"; then fail "ty profile executed mypy"; fi
+      failures="python -I -m ty check"
+      ;;
+    both)
+      grep -Fq 'run --locked python -I -m mypy .' "$UV_LOG" || fail "both profile did not execute mypy"
+      grep -Fq 'run --locked python -I -m ty check' "$UV_LOG" || fail "both profile did not execute ty"
+      failures="python -I -m mypy .|python -I -m ty check"
+      ;;
+  esac
+
+  old_ifs="$IFS"
+  IFS='|'
+  for failure in $failures; do
+    IFS="$old_ifs"
+    : > "$UV_LOG"
+    UV_FAIL_MATCH="$failure"
+    export UV_FAIL_MATCH
+    if (cd "$profile_dir" && HOME="$FAKE_PY_HOME" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
+      fail "$profile_name hid failing checker '$failure'"
+    fi
+    grep -Fq "run --locked $failure" "$UV_LOG" || fail "$profile_name did not invoke failing checker '$failure'"
+    if [ "$checker" = "both" ] && [ "$failure" = "python -I -m mypy ." ] \
+      && grep -Fq 'run --locked python -I -m ty check' "$UV_LOG"; then
+      fail "both continued after mypy failed"
+    fi
+    IFS='|'
+  done
+  IFS="$old_ifs"
 }
 
 if ! command -v agent-ctl >/dev/null 2>&1; then
@@ -46,7 +159,7 @@ cp "$REPO_ROOT/copier.yml" "$TPL_REPO/"
 cp -R "$REPO_ROOT/template" "$TPL_REPO/template"
 
 git -C "$TPL_REPO" init -q -b main
-git -C "$TPL_REPO" config user.name "POSIX E2E"
+git -C "$TPL_REPO" config user.name "E2E Runner"
 git -C "$TPL_REPO" config user.email "e2e@example.invalid"
 git -C "$TPL_REPO" add .
 git -C "$TPL_REPO" commit -q -m "chore: template v0.1.0"
@@ -57,7 +170,7 @@ echo "==> [POSIX] Testing Profile A: Kotlin Android + UI + Structural STE-UA..."
 PROF_A="$TMP_ROOT/kotlin-android-ui"
 mkdir -p "$PROF_A"
 git -C "$PROF_A" init -q -b feat/mobile
-git -C "$PROF_A" config user.name "POSIX E2E"
+git -C "$PROF_A" config user.name "E2E Runner"
 git -C "$PROF_A" config user.email "e2e@example.invalid"
 
 (
@@ -85,9 +198,14 @@ git -C "$PROF_A" config user.email "e2e@example.invalid"
 [ -f "$PROF_A/CLAUDE.md" ] || fail "missing CLAUDE.md for all agent targets"
 [ -f "$PROF_A/.claude/settings.json" ] || fail "missing Claude Code settings"
 [ -f "$PROF_A/.agent/rules/harness.md" ] || fail "missing Antigravity harness rule"
+[ -f "$PROF_A/.opencode/opencode.json" ] || fail "missing OpenCode config for all agent targets"
+grep -Fq '"skills": ["./.github/skills"]' "$PROF_A/.opencode/opencode.json" || fail "OpenCode config does not expose generated skills"
+grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_A/.opencode/opencode.json" || fail "OpenCode config does not expose scoped instructions"
 [ ! -e "$PROF_A/.github/skills/learn-init" ] || fail "standard mode unexpectedly generated learning skills"
 [ ! -e "$PROF_A/docs/learning" ] || fail "standard mode unexpectedly generated learning curricula"
 grep -q 'Planning Workflow (`standard` Mode)' "$PROF_A/AGENTS.md" || fail "standard workflow changed unexpectedly"
+grep -Fq 'Use worktree-relative shell paths' "$PROF_A/AGENTS.md" || fail "generated instructions omit worktree-relative command paths"
+grep -Fq 'Never change paths to bypass an approval or access restriction' "$PROF_A/AGENTS.md" || fail "generated instructions omit permission boundaries"
 if grep -q 'Learning Workflow' "$PROF_A/AGENTS.md"; then fail "standard workflow contains tutor instructions"; fi
 grep -q '^@AGENTS.md$' "$PROF_A/CLAUDE.md" || fail "CLAUDE.md must import AGENTS.md"
 grep -q 'agent-ctl hook pre-tool-use' "$PROF_A/.claude/settings.json" || fail "Claude settings must invoke the native pre-tool-use guardrail"
@@ -97,10 +215,11 @@ grep -q '^trigger: always_on$' "$PROF_A/.agent/rules/harness.md" || fail "Antigr
 [ ! -e "$PROF_A/deny.toml" ] || fail "unexpected deny.toml in Kotlin repo"
 
 # Simulate cloned/generated non-executable hooks (0644) and verify session-start + fast-gates.sh auto-heal +x!
-chmod 0644 "$PROF_A/.githooks/pre-commit" "$PROF_A/.githooks/post-merge" "$PROF_A/scripts/fast-gates.sh"
+chmod 0644 "$PROF_A/.githooks/pre-commit" "$PROF_A/.githooks/pre-push" "$PROF_A/.githooks/post-merge" "$PROF_A/scripts/fast-gates.sh"
 SESSION_JSON="$(cd "$PROF_A" && agent-ctl hook session-start)"
 echo "$SESSION_JSON" | grep -q '"additionalContext"' || fail "session-start did not emit additionalContext JSON"
 [ -x "$PROF_A/.githooks/pre-commit" ] || fail "agent-ctl session-start did not auto-heal +x on .githooks/pre-commit"
+[ -x "$PROF_A/.githooks/pre-push" ] || fail "agent-ctl session-start did not auto-heal +x on .githooks/pre-push"
 [ -x "$PROF_A/scripts/fast-gates.sh" ] || fail "agent-ctl session-start did not auto-heal +x on scripts/fast-gates.sh"
 
 (cd "$PROF_A" && ./scripts/fast-gates.sh)
@@ -129,12 +248,31 @@ if LC_ALL=C grep -q "$(printf '\r')" "$PROF_A/docs/tasks/T-002.md"; then
   fail "POSIX pre-commit left CR bytes in T-002.md"
 fi
 
+# Verify pre-push allows only the configured local and remote branch refs.
+PUSH_REMOTE="$TMP_ROOT/push-allowlist.git"
+git init --bare -q "$PUSH_REMOTE"
+git -C "$PROF_A" remote add push-test "$PUSH_REMOTE"
+git -C "$PROF_A" branch main
+git -C "$PROF_A" branch feature/hook-test
+git -C "$PROF_A" branch bug/hook-test
+git -C "$PROF_A" push push-test main:refs/heads/main
+git -C "$PROF_A" push push-test feature/hook-test:refs/heads/feature/hook-test
+git -C "$PROF_A" push push-test bug/hook-test:refs/heads/bug/hook-test
+
+assert_push_rejected "$PROF_A" "main:refs/heads/other" "a disallowed destination ref"
+assert_push_rejected "$PROF_A" "feat/mobile:refs/heads/feature/disallowed-source" "a disallowed source ref"
+git -C "$PROF_A" update-ref refs/agents/pre-push-test HEAD
+assert_push_rejected "$PROF_A" "refs/agents/pre-push-test:refs/heads/feature/agent-alias" "an agent checkpoint ref"
+assert_push_rejected "$PROF_A" ":refs/heads/main" "a branch deletion"
+git -C "$PROF_A" tag pre-push-test
+assert_push_rejected "$PROF_A" "refs/tags/pre-push-test:refs/tags/pre-push-test" "a tag push"
+
 # 3. Profile B: Rust + IaC + pre-tool-use guardrails + copier update.
 echo "==> [POSIX] Testing Profile B: Rust + IaC + guardrails + copier update..."
 PROF_B="$TMP_ROOT/rust-iac"
 mkdir -p "$PROF_B"
 git -C "$PROF_B" init -q -b feat/infra
-git -C "$PROF_B" config user.name "POSIX E2E"
+git -C "$PROF_B" config user.name "E2E Runner"
 git -C "$PROF_B" config user.email "e2e@example.invalid"
 
 (
@@ -151,6 +289,7 @@ git -C "$PROF_B" config user.email "e2e@example.invalid"
 [ ! -e "$PROF_B/CLAUDE.md" ] || fail "unexpected CLAUDE.md for default agent target"
 [ ! -e "$PROF_B/.claude/settings.json" ] || fail "unexpected Claude settings for default agent target"
 [ ! -e "$PROF_B/.agent/rules/harness.md" ] || fail "unexpected Antigravity rule for default agent target"
+[ ! -e "$PROF_B/.opencode/opencode.json" ] || fail "unexpected OpenCode config for default agent target"
 [ -f "$PROF_B/.github/skills/task/SKILL.md" ] || fail "missing task/SKILL.md in default lite mode"
 [ -f "$PROF_B/docs/decisions.md" ] || fail "missing docs/decisions.md in default lite mode"
 [ ! -e "$PROF_B/.github/skills/learn-init" ] || fail "lite mode unexpectedly generated learning skills"
@@ -166,12 +305,113 @@ grep -q "cargo-deny" "$PROF_B/docs/decisions.md" || fail "docs/decisions.md miss
 [ -f "$PROF_B/docs/tasks/T-002.md" ] || fail "agent-ctl plan new did not create T-002.md"
 grep -q '\[`T-002`\](./tasks/T-002.md)' "$PROF_B/docs/roadmap.md" || fail "agent-ctl plan new --sync did not update roadmap.md"
 
-# 4. Learn mode with every beginner track enabled.
+# Non-Python profiles must not include the Python-only type-checker option.
+for check_file in \
+  "$PROF_B/AGENTS.md" \
+  "$PROF_B/scripts/Invoke-FastGates.ps1" \
+  "$PROF_B/scripts/fast-gates.sh" \
+  "$PROF_B/.githooks/pre-commit" \
+  "$PROF_B/.githooks/pre-push" \
+  "$PROF_B/.ignore" \
+  "$PROF_B/.editorconfig" \
+  "$PROF_B/.copier-answers.yml"; do
+  if grep -q 'ty check' "$check_file" || grep -q 'python_type_checker' "$check_file"; then
+    fail "non-Python profile leaked the Python-only type-checker option: $check_file"
+  fi
+done
+
+# OpenCode-only profile: verify the client config is generated without other client-specific files.
+PROF_OPENCODE="$TMP_ROOT/opencode-only"
+mkdir -p "$PROF_OPENCODE"
+(
+  cd "$PROF_OPENCODE"
+  run_copier copy --trust --defaults \
+    -d project_name=opencode-only \
+    -d agent_targets=opencode \
+    "$TPL_REPO" .
+)
+[ -f "$PROF_OPENCODE/.opencode/opencode.json" ] || fail "OpenCode-only profile is missing OpenCode config"
+grep -Fq '"skills": ["./.github/skills"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose generated skills"
+grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose scoped instructions"
+[ ! -e "$PROF_OPENCODE/CLAUDE.md" ] || fail "OpenCode-only profile unexpectedly generated CLAUDE.md"
+[ ! -e "$PROF_OPENCODE/.agent/rules/harness.md" ] || fail "OpenCode-only profile unexpectedly generated Antigravity rule"
+
+# 4. Python checker selection, strict failure propagation, and pack isolation.
+echo "==> [POSIX] Testing Python type-checker profiles (default, ty, both)..."
+FAKE_PY_HOME="$TMP_ROOT/fake-python-home"
+FAKE_PY_TOOLS="$FAKE_PY_HOME/.cargo/bin"
+mkdir -p "$FAKE_PY_TOOLS"
+cat > "$FAKE_PY_TOOLS/uv" <<'EOF'
+#!/usr/bin/env sh
+printf '%s\n' "$*" >> "$UV_LOG"
+case "$*" in
+  *"$UV_FAIL_MATCH"*) [ "$UV_FAIL_MATCH" = "__never__" ] || exit 23 ;;
+esac
+exit 0
+EOF
+cat > "$FAKE_PY_TOOLS/tach" <<'EOF'
+#!/usr/bin/env sh
+printf 'tach %s\n' "$*" >> "$UV_LOG"
+exit 0
+EOF
+chmod +x "$FAKE_PY_TOOLS/uv" "$FAKE_PY_TOOLS/tach"
+test_python_checker_profile python-default default
+test_python_checker_profile python-ty ty
+test_python_checker_profile python-both both
+
+# A PATH-only checker must not satisfy Python module execution in uv's project environment.
+[ -n "$REAL_UV" ] || fail "uv is required for the PATH-only checker regression"
+PATH_ONLY_ROOT="$TMP_ROOT/python-path-only"
+PATH_ONLY_BIN="$PATH_ONLY_ROOT/bin"
+mkdir -p "$PATH_ONLY_BIN" "$PATH_ONLY_ROOT/cache"
+cat > "$PATH_ONLY_ROOT/pyproject.toml" <<'EOF'
+[project]
+name = "checker-path-only-probe"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv]
+package = false
+EOF
+cat > "$PATH_ONLY_BIN/mypy" <<'EOF'
+#!/usr/bin/env sh
+printf 'mypy\n' >> "$PATH_ONLY_LOG"
+exit 0
+EOF
+cat > "$PATH_ONLY_BIN/ty" <<'EOF'
+#!/usr/bin/env sh
+printf 'ty\n' >> "$PATH_ONLY_LOG"
+exit 0
+EOF
+chmod +x "$PATH_ONLY_BIN/mypy" "$PATH_ONLY_BIN/ty"
+PATH_ONLY_LOG="$PATH_ONLY_ROOT/invoked.log"
+export PATH_ONLY_LOG
+: > "$PATH_ONLY_LOG"
+(
+  cd "$PATH_ONLY_ROOT"
+  UV_CACHE_DIR="$PATH_ONLY_ROOT/cache" UV_PROJECT_ENVIRONMENT="$PATH_ONLY_ROOT/.venv" "$REAL_UV" lock --offline
+  UV_CACHE_DIR="$PATH_ONLY_ROOT/cache" UV_PROJECT_ENVIRONMENT="$PATH_ONLY_ROOT/.venv" "$REAL_UV" run --locked --offline python -I -c "print('ok')" >/dev/null
+)
+for checker in mypy ty; do
+  : > "$PATH_ONLY_LOG"
+  if ! (PATH="$PATH_ONLY_BIN:$PATH" command -v "$checker" >/dev/null 2>&1); then
+    fail "PATH-only $checker fixture was not on PATH"
+  fi
+  if (cd "$PATH_ONLY_ROOT" && PATH="$PATH_ONLY_BIN:$PATH" UV_CACHE_DIR="$PATH_ONLY_ROOT/cache" UV_PROJECT_ENVIRONMENT="$PATH_ONLY_ROOT/.venv" "$REAL_UV" run --locked --offline python -I -m "$checker" --version >/dev/null 2>&1); then
+    fail "PATH-only $checker incorrectly satisfied Python module execution"
+  fi
+  [ ! -s "$PATH_ONLY_LOG" ] || fail "Python module execution invoked PATH-only $checker"
+done
+unset PATH_ONLY_LOG
+unset UV_LOG UV_FAIL_MATCH
+
+# 5. Learn mode with every beginner track enabled.
 echo "==> [POSIX] Testing Learn mode and selected curricula..."
 PROF_LEARN="$TMP_ROOT/learning-tracks"
 mkdir -p "$PROF_LEARN"
 git -C "$PROF_LEARN" init -q -b main
-git -C "$PROF_LEARN" config user.name "POSIX E2E"
+git -C "$PROF_LEARN" config user.name "E2E Runner"
 git -C "$PROF_LEARN" config user.email "e2e@example.invalid"
 (
   cd "$PROF_LEARN"
@@ -274,4 +514,4 @@ git -C "$TPL_REPO" tag v0.2.0
 grep -q "Enforce remote state locking." "$PROF_B/.github/instructions/iac.instructions.md" || fail "copier update missed v0.2.0 change"
 grep -q "Custom gateway port 9443." "$PROF_B/AGENTS.md" || fail "copier update lost local AGENTS.md note"
 
-echo "==> [POSIX] All Linux/macOS E2E checks PASSED!"
+echo "==> [POSIX] All Linux/macOS E2E checks, including pre-push, PASSED!"

@@ -1,4 +1,4 @@
-# Agentic Development Harness (`agent-harness`)
+# Набір інструментів для агентної розробки з усталеними підходами (`agent-harness`)
 
 > **[Українська документація (README.uk.md)](./README.uk.md)** | **[Technical Reference (docs/reference.md)](./docs/reference.md)** | **[Decision Log (docs/decisions.md)](./docs/decisions.md)**
 
@@ -7,6 +7,7 @@
 `agent-harness` is a portable toolkit that attaches ready-to-use AI coding rules, safety guardrails, task workflows, and stack checks to any software repository in a single command.
 
 It combines three parts:
+
 - **Global chat skills** (`/bootstrap-harness`, `/task`, `/stitch-mockup-to-prd`) for bootstrapping projects and planning work directly in your IDE or CLI agent without document ceremony;
 - **A modular `Copier` template** that generates only the files matching your repository stack and upgrades cleanly later;
 - **A fast local CLI (`agent-ctl`)** that manages conflict-free task cards, Git/agent safety hooks, secret scans, and UI mockup checks.
@@ -69,7 +70,7 @@ sh ./scripts/fast-gates.sh
 ### 3. Use the simplified daily workflow
 
 | Scenario | How it works |
-|---|---|
+| --- | --- |
 | **Small fix or refactor (`1–2` files)** | Ask in chat as usual — the agent posts a 3-line plan and edits directly with zero `docs/` files |
 | **New feature** | Run `/task <idea>` — 2–3 quick questions produce **one** `1-Card Spec` in `docs/tasks/<ID>.md` instead of separate `PRD + RFC` files |
 | **Learn a technology** | Select `workflow_mode=learn` and tracks such as Git, Docker, C, Python, Rust, or Zig; use `/learn-init`, `/lab`, `/hint`, and `/check` |
@@ -77,8 +78,17 @@ sh ./scripts/fast-gates.sh
 | **UI mockup review (Stitch / screenshot)** | Run `/stitch-mockup-to-prd` and inspect pixel alignment in the standalone HTML bench |
 | **Run all local checks before commit** | `.\scripts\Invoke-FastGates.ps1` or `sh ./scripts/fast-gates.sh` |
 | **Update the harness to a newer version** | `/bootstrap-harness` or `copier update --trust --defaults` |
+| **View tasks in Copilot** | Ask the agent to open the **Project Tasks** canvas (ID: `agent-harness-project-tasks`) |
 
 ---
+
+### Project Task Canvas
+
+The canvas displays cards from `docs/tasks/`. To change a status, select it on a card and click **Зберегти** (Save); click **Оновити список** (Refresh list) to load external changes. Status updates are written to the Markdown card. If the canvas is not listed, reload extensions or start a new Copilot session.
+
+This is a native canvas for hosts that support Copilot SDK Extensions. OpenCode does not open it automatically; in OpenCode, view or edit the cards directly in `docs/tasks/`.
+
+With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. Start OpenCode at the repository root; tool-hook parity is not included.
 
 ## Supported Stacks & Agent Clients
 

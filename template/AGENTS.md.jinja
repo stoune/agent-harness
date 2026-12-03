@@ -11,6 +11,11 @@
 | Git stash | Do not run mutating `git stash` commands; commit or keep changes explicitly. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
+| Worktree scope | When practical, start the session in the target worktree. Verify its branch before the first change. |
+| Command paths | Use worktree-relative shell paths, such as `git status --short` or `.\scripts\Invoke-FastGates.ps1`. |
+| Tool scope | If a tool starts elsewhere, target the worktree explicitly. Do not assume directory changes persist between calls. |
+| Path exceptions | Use absolute paths only when the tool requires them or no safe relative path exists. |
+| Permissions | Never change paths to bypass an approval or access restriction. |
 | Live operations | Never assume that the user is unavailable or approves a live, production, physical, publish, or destructive action. Ask explicitly. |
 | Unknown confirmation | Treat unanswered confirmation as `unknown`, not as approval or completion. |
 | Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. Ask before replacing names, paths, emails, author metadata, secrets, or private addresses. |

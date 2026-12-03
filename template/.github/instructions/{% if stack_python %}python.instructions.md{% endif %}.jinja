@@ -9,14 +9,17 @@ applyTo: "**/*.py"
 | Area | Rule |
 |---|---|
 | Environment | Run Python tools strictly via `uv run --locked ...`; do not invoke bare global `pip` or `python`. |
-| Type annotations | Annotate all public function signatures and data models; keep `mypy` clean. |
+| Type annotations | Annotate all public function signatures and data models; keep the selected type checker clean. |
 | Module boundaries | Respect package layers declared in `tach.toml` (`{{ python_src_root }}`); run `tach check` and `tach check-external` after adding imports. |
 | Formatting / Lints | Keep `ruff check` and `ruff format --check` at zero diagnostics. |
+| Type checker | Use `{{ python_type_checker }}`; configure its dependencies, settings, and scope in the consuming project. |
 
 ## Verification Order
 
 1. `uv run --locked ruff check`
 2. `uv run --locked ruff format --check`
 3. `tach check` and `tach check-external`
-4. `uv run --locked mypy .`
-5. Targeted `uv run --locked pytest <test_file>::<test_name>`
+4. Static type verification:
+{% if python_type_checker in ['mypy', 'both'] %}   - `uv run --locked python -I -m mypy .`
+{% endif %}{% if python_type_checker in ['ty', 'both'] %}   - `uv run --locked python -I -m ty check`
+{% endif %}5. Targeted `uv run --locked pytest <test_file>::<test_name>`

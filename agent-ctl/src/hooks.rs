@@ -851,6 +851,7 @@ fn ensure_unix_hook_exec_bits(repo_root: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let rels = [
         ".githooks/pre-commit",
+        ".githooks/pre-push",
         ".githooks/post-merge",
         "scripts/fast-gates.sh",
         "scripts/new-ui-acceptance-bench.sh",

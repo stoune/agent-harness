@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+set -eu
+
+remote_name=${1:-unknown}
+
+is_allowed_ref() {
+  case "$1" in
+    refs/heads/main|refs/heads/feature/*|refs/heads/bug/*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
+  [ -n "${local_ref:-}" ] || continue
+
+  if ! is_allowed_ref "$local_ref" || ! is_allowed_ref "${remote_ref:-}"; then
+    printf 'Blocked push to %s: allowed refs are refs/heads/main, refs/heads/feature/*, and refs/heads/bug/*; got %s -> %s.\n' \
+      "$remote_name" "$local_ref" "${remote_ref:-<missing>}" >&2
+    exit 1
+  fi
+done

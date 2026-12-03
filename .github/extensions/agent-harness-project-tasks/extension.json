@@ -1,0 +1,39 @@
+{
+	"version": 1,
+	"initialization": "module",
+	"canvases": [
+		{
+			"id": "agent-harness-project-tasks",
+			"displayName": "Project Tasks",
+			"description": "Browse project task cards and update their status.",
+			"actions": [
+				{
+					"name": "set_task_status",
+					"description": "Updates a project task card status if its current status still matches.",
+					"inputSchema": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+								"description": "Task card ID."
+							},
+							"expectedStatus": {
+								"type": "string",
+								"enum": ["proposed", "ready", "in_progress", "blocked", "local_accepted", "done", "deferred"],
+								"description": "Current status to prevent overwriting a newer change."
+							},
+							"status": {
+								"type": "string",
+								"enum": ["proposed", "ready", "in_progress", "blocked", "local_accepted", "done", "deferred"],
+								"description": "New task status."
+							}
+						},
+						"required": ["id", "expectedStatus", "status"],
+						"additionalProperties": false
+					}
+				}
+			]
+		}
+	]
+}

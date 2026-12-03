@@ -24,7 +24,7 @@ summary: Run fast gates and confirm roadmap workflow.
 - Конфігурація харнесу: `AGENTS.md`, `.github/harness.toml`, `.githooks/pre-commit`.
 {% if stack_kotlin != 'none' %}- Контур Kotlin (`{{ stack_kotlin }}`): `config/konsist/ArchitectureKonsistTest.kt` (пакет `{{ kotlin_base_package }}`).
 {% endif %}{% if stack_rust %}- Контур Rust: `deny.toml` та перевірки `cargo clippy -- -D warnings`.
-{% endif %}{% if stack_python %}- Контур Python: `tach.toml` (корінь `{{ python_src_root }}`) та `ruff`/`mypy`.
+{% endif %}{% if stack_python %}- Контур Python: `tach.toml` (корінь `{{ python_src_root }}`), `ruff` та перевірка типів `{{ python_type_checker }}`.
 {% endif %}{% if stack_iac %}- Контур IaC: блокування `destroy` у `.github/harness.toml` та форматування Terraform/YAML.
 {% endif %}{% if stack_ts %}- Контур TypeScript: `.dependency-cruiser.cjs` та перевірка типів `tsc --noEmit`.
 {% endif %}
@@ -49,7 +49,7 @@ Confirm that `agent-ctl`, local `.githooks`, and stack-specific fast gates run c
 - Core harness configuration: `AGENTS.md`, `.github/harness.toml`, `.githooks/pre-commit`.
 {% if stack_kotlin != 'none' %}- Kotlin (`{{ stack_kotlin }}`) boundary template: `config/konsist/ArchitectureKonsistTest.kt` (`{{ kotlin_base_package }}`).
 {% endif %}{% if stack_rust %}- Rust dependency & lint gates: `deny.toml` and `cargo clippy -- -D warnings`.
-{% endif %}{% if stack_python %}- Python module boundary config: `tach.toml` (`{{ python_src_root }}`) and `ruff`/`mypy`.
+{% endif %}{% if stack_python %}- Python module boundary config: `tach.toml` (`{{ python_src_root }}`), `ruff`, and type checking with `{{ python_type_checker }}`.
 {% endif %}{% if stack_iac %}- IaC safety rails: `destroy`/`-auto-approve` blocks in `.github/harness.toml` and `terraform fmt`.
 {% endif %}{% if stack_ts %}- TypeScript graph & type gates: `.dependency-cruiser.cjs` and `tsc --noEmit`.
 {% endif %}

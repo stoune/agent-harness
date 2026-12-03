@@ -111,8 +111,18 @@ stack_rust:
 
 stack_python:
   type: bool
-  help: Enable Python capability pack (uv, ruff, mypy, tach module boundaries).
+  help: Enable Python capability pack (uv, ruff, selected type checker, tach module boundaries).
   default: false
+
+python_type_checker:
+  type: str
+  help: Python type checker used by quality gates.
+  choices:
+    - mypy
+    - ty
+    - both
+  default: mypy
+  when: "{{ stack_python }}"
 
 python_src_root:
   type: str

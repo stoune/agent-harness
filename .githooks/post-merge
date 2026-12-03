@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+if command -v agent-ctl >/dev/null 2>&1; then
+  agent-ctl plan sync >/dev/null
+fi
