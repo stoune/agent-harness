@@ -5,7 +5,7 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 ## 1. Repository Boundaries
 
 | Boundary | Rule |
-|---|---|
+| --- | --- |
 | Protected branches | Do not force-mutate `main` or `master`. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
 | Git stash | Do not run mutating `git stash` commands; keep or commit changes explicitly. |
@@ -19,7 +19,7 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 Do not split work in this repository into separate `PRD`, `RFC`, or `ADR` documents.
 
 | Request Size | Required Action |
-|---|---|
+| --- | --- |
 | **Micro (`<= 2` files, clear behavior)** | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run targeted checks. Create zero `docs/` files. |
 | **Feature (`> 2` files or template/CLI behavior)** | Use `skills/task/SKILL.md`: ask at most 2–3 closed clarifying questions, scaffold **one** `1-Card Spec` in `docs/tasks/<ID>.md` (`agent-ctl plan new "<title>" --priority P1 --sync`), confirm, and implement. |
 | **Technical choice (crate / schema / hook rule)** | Append **1 concise row** to `docs/decisions.md` instead of creating separate ADR or RFC files. |
@@ -30,7 +30,7 @@ Do not split work in this repository into separate `PRD`, `RFC`, or `ADR` docume
 Active tasks live in `docs/tasks/<ID>.md` and sync into `docs/roadmap.md` (`<= 25 KB`). Live cross-worktree claims live in `$GIT_COMMON_DIR/agent-claims.json` (untracked).
 
 | Action | Command |
-|---|---|
+| --- | --- |
 | Scaffold a new task card | `agent-ctl plan new "<title>" --priority P1 --sync` |
 | Check ready tasks & claims | `agent-ctl plan status --ready` |
 | Claim a task | `agent-ctl plan claim <ID> --note "<slice>"` |
