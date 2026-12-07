@@ -1,4 +1,4 @@
-# Набір інструментів для агентної розробки так як я це зараз бачу (`agent-harness`)
+# Набір інструментів для агентної розробки з усталеними підходами (`agent-harness`)
 
 > **[Canonical English Documentation (README.md)](./README.md)** | **[Технічний довідник (docs/reference.uk.md)](./docs/reference.uk.md)** | **[Журнал рішень (docs/decisions.md)](./docs/decisions.md)**
 > **🇺🇦 Підтримайте Збройні сили України:** [Донатити на Повернись живим](https://savelife.in.ua/donate/)

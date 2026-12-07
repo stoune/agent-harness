@@ -1,4 +1,4 @@
-# Набір інструментів для агентної розробки з усталеними підходами (`agent-harness`)
+# Opinionated Agent Development Toolkit (`agent-harness`)
 
 > **[Українська документація (README.uk.md)](./README.uk.md)** | **[Technical Reference (docs/reference.md)](./docs/reference.md)** | **[Decision Log (docs/decisions.md)](./docs/decisions.md)**
 > **🇺🇦 Support Ukraine's Armed Forces:** [Donate to Come Back Alive](https://savelife.in.ua/en/donate-en/)
