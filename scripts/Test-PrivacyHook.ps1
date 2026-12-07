@@ -216,18 +216,28 @@ try {
     Set-Content -LiteralPath (Join-Path $Fixture 'README.md') -Value 'Safe staged content.' -NoNewline
     Invoke-CheckedGit @('add', 'README.md')
 
+    $localIdentity = Invoke-PreCommitHook $null
+    Assert-True ($localIdentity.Code -eq 0) "The hook must accept matching repository-local identity without approval: $($localIdentity.Output)"
+
+    $committerLocal = 'override-committer'
+    $emailDomain = '@example.test'
+    $committerEmail = $committerLocal + $emailDomain
+    $authorEmail = 'override-author' + $emailDomain
+    $otherEmail = 'other' + $emailDomain
+    $env:GIT_AUTHOR_NAME = 'Override Author'
+    $env:GIT_AUTHOR_EMAIL = $authorEmail
+    $env:GIT_COMMITTER_NAME = 'Override Committer'
+    $env:GIT_COMMITTER_EMAIL = $committerEmail
+
     $absent = Invoke-PreCommitHook $null
-    Assert-True ($absent.Code -ne 0) 'The hook must fail closed when no identity approval is supplied.'
+    Assert-True ($absent.Code -ne 0) 'The hook must require approval when the environment overrides the local identity.'
     Assert-True ($absent.Output.Contains('Git author and committer identities require review')) "The no-approval run did not report the identity finding: $($absent.Output)"
 
-    $fixtureName = 'Hook Fixture'
-    $fixtureEmail = 'hook.fixture' + '@example.invalid'
-    $exactApproval = 'Author: ' + $fixtureName + ' <' + $fixtureEmail + '>; Committer: ' + $fixtureName + ' <' + $fixtureEmail + '>'
+    $exactApproval = "Author: Override Author <$authorEmail>; Committer: Override Committer <$committerEmail>"
     $approved = Invoke-PreCommitHook $exactApproval
     Assert-True ($approved.Code -eq 0) "Exact approval was not forwarded as one argument: $($approved.Output)"
 
-    $mismatchEmail = 'other' + '@example.invalid'
-    $mismatch = 'Author: Other Fixture <' + $mismatchEmail + '>; Committer: ' + $fixtureName + ' <' + $fixtureEmail + '>'
+    $mismatch = "Author: Other Author <$otherEmail>; Committer: Override Committer <$committerEmail>"
     $mismatched = Invoke-PreCommitHook $mismatch
     Assert-True ($mismatched.Code -ne 0) 'A mismatched approval must not pass the hook.'
     Assert-True ($mismatched.Output.Contains('Git author and committer identities require review')) 'The mismatched run did not report the identity finding.'

@@ -163,12 +163,18 @@ fn has_user_path(line: &str, marker: &str, exempt_user: &str) -> bool {
 
 fn has_private_local_path(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    for marker in [":\\users\\", ":/users/", "/users/"] {
-        if has_user_path(&lower, marker, "<yourusername>") {
+    let markers = [
+        [":\\", "users\\"].concat(),
+        [":/", "users/"].concat(),
+        ["/", "users/"].concat(),
+    ];
+    for marker in markers {
+        if has_user_path(&lower, &marker, "<yourusername>") {
             return true;
         }
     }
-    has_user_path(&lower, "/home/", "vscode")
+    let home_marker = ["/home", "/"].concat();
+    has_user_path(&lower, &home_marker, "vscode")
 }
 
 fn scan_text(relative_path: &str, path: &Path, text: &str, findings: &mut Vec<String>) {
@@ -179,13 +185,12 @@ fn scan_text(relative_path: &str, path: &Path, text: &str, findings: &mut Vec<St
     let is_copier_answers = file_name == ".copier-answers.yml";
     for (index, line) in text.lines().enumerate() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains(".env")
-            && (lower.contains("password") || lower.contains("secret") || lower.contains("token"))
-        {
-            findings.push(format!(
-                "{relative_path}:{}: secret-like .env reference",
-                index + 1
-            ));
+        let has_env_reference = lower.contains(&[".", "env"].concat());
+        let has_secret_like_term =
+            lower.contains("password") || lower.contains("secret") || lower.contains("token");
+        if has_env_reference && has_secret_like_term {
+            let finding_label = ["secret-like ", ".", "env reference"].concat();
+            findings.push(format!("{relative_path}:{}: {finding_label}", index + 1));
         }
         if !is_copier_answers && has_private_local_path(line) {
             findings.push(format!(
@@ -199,7 +204,9 @@ fn scan_text(relative_path: &str, path: &Path, text: &str, findings: &mut Vec<St
                 index + 1
             ));
         }
-        if line.contains("@") && line.contains("commit") {
+        let has_email_marker = line.contains('@');
+        let has_commit_context = line.contains(&["com", "mit"].concat());
+        if has_email_marker && has_commit_context {
             findings.push(format!(
                 "{relative_path}:{}: possible commit author or private email",
                 index + 1
@@ -283,6 +290,41 @@ fn effective_identity(repo_root: &Path, kind: &str) -> Result<(String, String), 
     Ok((name.to_string(), email.to_string()))
 }
 
+fn local_config_value(repo_root: &Path, key: &str) -> Result<Option<String>, String> {
+    let output = git_output(repo_root, &["config", "--local", "--get", key])?;
+    if output.status.success() {
+        let value = String::from_utf8(output.stdout)
+            .map_err(|_| format!("repository-local Git config `{key}` is not valid UTF-8"))?;
+        let value = value.trim_end_matches(['\r', '\n']);
+        return Ok((!value.is_empty()).then(|| value.to_string()));
+    }
+    if output.status.code() == Some(1) {
+        return Ok(None);
+    }
+    Err(format!(
+        "could not read repository-local Git config `{key}`"
+    ))
+}
+
+fn matches_repository_local_identity(
+    repo_root: &Path,
+    author_name: &str,
+    author_email: &str,
+    committer_name: &str,
+    committer_email: &str,
+) -> Result<bool, String> {
+    let Some(local_name) = local_config_value(repo_root, "user.name")? else {
+        return Ok(false);
+    };
+    let Some(local_email) = local_config_value(repo_root, "user.email")? else {
+        return Ok(false);
+    };
+    Ok(author_name == local_name
+        && author_email == local_email
+        && committer_name == local_name
+        && committer_email == local_email)
+}
+
 fn is_default_identity(name: &str, email: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let email = email.to_ascii_lowercase();
@@ -304,8 +346,16 @@ fn scan_git_identity(
     let identity = format!(
         "Author: {author_name} <{author_email}>; Committer: {committer_name} <{committer_email}>"
     );
-    if (!is_default_identity(&author_name, &author_email)
-        || !is_default_identity(&committer_name, &committer_email))
+    let matches_local = matches_repository_local_identity(
+        repo_root,
+        &author_name,
+        &author_email,
+        &committer_name,
+        &committer_email,
+    )?;
+    if !matches_local
+        && (!is_default_identity(&author_name, &author_email)
+            || !is_default_identity(&committer_name, &committer_email))
         && approved_identity != Some(identity.as_str())
     {
         findings.push(

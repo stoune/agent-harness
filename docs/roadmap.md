@@ -16,4 +16,5 @@
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
 | [`T-009`](./tasks/T-009.md) | `P1` | `done` (2026-12-07) | — | **Generalize documentation language guidance** — Generalize the machine-facing scope and examples in the generated two-layer documentation rules. |
+| [`T-010`](./tasks/T-010.md) | `P1` | `done` (2026-12-07) | — | **Respect repository-local Git identities** — Do not treat effective Git identities as a privacy finding when they match repository-local user.name and user.email. |
 <!-- END GENERATED TASKS -->

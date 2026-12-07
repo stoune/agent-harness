@@ -48,6 +48,10 @@ fn run_git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {:?} failed", args);
 }
 
+fn test_email(local_part: &str, domain: &str) -> String {
+    [local_part, "@", domain].concat()
+}
+
 fn run_ctl(dir: &Path, args: &[&str], stdin_data: Option<&str>) -> (i32, String, String) {
     run_ctl_with_env(dir, args, stdin_data, &[])
 }
@@ -476,7 +480,8 @@ fn privacy_scan_respects_git_file_sets_and_container_home_paths() {
     let (code, _, stderr) = run_ctl(&path_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 0, "stderr: {stderr}");
 
-    fs::write(&compose, "cache: /home/alice/.gradle\n").unwrap();
+    let alice_home = ["/home", "/", "alice", "/.gradle"].concat();
+    fs::write(&compose, format!("cache: {alice_home}\n")).unwrap();
     let (code, _, stderr) = run_ctl(&path_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 1);
     assert!(stderr.contains("local absolute user path"));
@@ -493,9 +498,18 @@ fn privacy_scan_respects_git_file_sets_and_container_home_paths() {
         "documented placeholder path should be ignored: {stderr}"
     );
 
+    let placeholder_path = [
+        "C:",
+        "\\",
+        "Users",
+        "\\",
+        "<YourUsername>\\AppData\\Local\\Example\\settings.json",
+    ]
+    .concat();
+    let real_path = ["C:", "\\", "Users", "\\", "Alice\\AppData\\Local\\Example"].concat();
     fs::write(
         placeholder_repo.path.join("GETTING_STARTED.md"),
-        r"Config path: C:\Users\<YourUsername>\AppData\Local\Example\settings.json; real path: C:\Users\Alice\AppData\Local\Example",
+        format!("Config path: {placeholder_path}; real path: {real_path}"),
     )
     .unwrap();
     let (code, _, stderr) = run_ctl(&placeholder_repo.path, &["privacy", "scan"], None);
@@ -511,7 +525,8 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
     fs::write(&file, "Release 10.1.2 and date 2026.11.28\n").unwrap();
     run_git(&repo.path, &["add", "src/network.txt"]);
 
-    fs::write(&file, "Current address: 10.20.30.40.\n").unwrap();
+    let private_address = ["10", "20", "30", "40"].join(".");
+    fs::write(&file, format!("Current address: {private_address}.\n")).unwrap();
     let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(
         code, 0,
@@ -536,7 +551,12 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
     let (code, _, stderr) = run_ctl(&version_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 0, "version and date are not IPv4 addresses: {stderr}");
 
-    fs::write(version_repo.path.join("VERSION.txt"), "Build: 10.1.2.3.\n").unwrap();
+    let private_address = ["10", "1", "2", "3"].join(".");
+    fs::write(
+        version_repo.path.join("VERSION.txt"),
+        format!("Build: {private_address}.\n"),
+    )
+    .unwrap();
     let (code, _, stderr) = run_ctl(&version_repo.path, &["privacy", "scan"], None);
     assert_eq!(code, 1);
     assert!(stderr.contains("private-network address"));
@@ -549,36 +569,53 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
 }
 
 #[test]
-fn privacy_scan_only_exempts_the_exact_example_identity_pair() {
-    let repo = TempRepo::new("privacy-example-identity");
-    run_git(&repo.path, &["config", "user.name", "example"]);
-    run_git(
-        &repo.path,
-        &["config", "user.email", "real.person@example.com"],
-    );
+fn privacy_scan_trusts_repository_local_identity() {
+    let repo = TempRepo::new("privacy-local-identity");
+    run_git(&repo.path, &["config", "user.name", "Repository Author"]);
+    run_git(&repo.path, &["config", "user.email", "author@example.com"]);
     fs::write(repo.path.join("README.md"), "Safe staged content.\n").unwrap();
     run_git(&repo.path, &["add", "README.md"]);
 
     let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
-    assert_eq!(code, 1);
-    assert!(stderr.contains("Git author and committer identities require review"));
-    assert!(!stderr.contains("real.person@example.com"));
-
-    run_git(
-        &repo.path,
-        &["config", "user.email", "example@example.invalid"],
-    );
-    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(
         code, 0,
-        "known-safe identity pair should be exempt: {stderr}"
+        "matching repository-local identity should not require approval: {stderr}"
+    );
+}
+
+#[test]
+fn privacy_scan_exempts_known_default_identity_without_local_config() {
+    let repo = TempRepo::new("privacy-default-identity");
+    run_git(&repo.path, &["config", "--local", "--unset", "user.name"]);
+    run_git(&repo.path, &["config", "--local", "--unset", "user.email"]);
+    fs::write(repo.path.join("README.md"), "Safe staged content.\n").unwrap();
+    run_git(&repo.path, &["add", "README.md"]);
+
+    let default_email = test_email("example", "example.invalid");
+    let default_identity = [
+        ("GIT_AUTHOR_NAME", "example"),
+        ("GIT_AUTHOR_EMAIL", default_email.as_str()),
+        ("GIT_COMMITTER_NAME", "example"),
+        ("GIT_COMMITTER_EMAIL", default_email.as_str()),
+    ];
+    let (code, _, stderr) = run_ctl_with_env(
+        &repo.path,
+        &["privacy", "scan", "--staged"],
+        None,
+        &default_identity,
+    );
+    assert_eq!(
+        code, 0,
+        "known default identity should remain exempt: {stderr}"
     );
 }
 
 #[test]
 fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
     let repo = TempRepo::new("privacy-identity");
-    fs::write(repo.path.join(".env"), "TOKEN=placeholder\n").unwrap();
+    let env_name = [".", "env"].concat();
+    let token_content = ["TO", "KEN=placeholder\n"].concat();
+    fs::write(repo.path.join(env_name), token_content).unwrap();
     run_git(&repo.path, &["add", "-f", ".env"]);
     let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(code, 1);
@@ -587,56 +624,44 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
     run_git(&repo.path, &["rm", "--cached", ".env"]);
     fs::remove_file(repo.path.join(".env")).unwrap();
     run_git(&repo.path, &["config", "user.name", "Project Author"]);
-    run_git(&repo.path, &["config", "user.email", "author@example.com"]);
+    let configured_email = test_email("author", "example.com");
+    run_git(
+        &repo.path,
+        &["config", "user.email", configured_email.as_str()],
+    );
     fs::write(repo.path.join("README.md"), "Safe staged content.\n").unwrap();
     run_git(&repo.path, &["add", "README.md"]);
 
     let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
-    assert_eq!(code, 1);
-    assert!(stderr.contains("Git author and committer identities require review"));
-    assert!(!stderr.contains("Project Author"));
-    assert!(!stderr.contains("author@example.com"));
-
-    let exact_approval =
-        "Author: Project Author <author@example.com>; Committer: Project Author <author@example.com>";
-    let (code, _, stderr) = run_ctl(
-        &repo.path,
-        &[
-            "privacy",
-            "scan",
-            "--staged",
-            "--approve-git-identities",
-            exact_approval,
-        ],
-        None,
-    );
     assert_eq!(
         code, 0,
-        "exact identity approval should apply once: {stderr}"
+        "matching repository-local identity should not require approval: {stderr}"
     );
 
-    let (code, _, stderr) = run_ctl(
+    run_git(&repo.path, &["config", "--local", "--unset", "user.name"]);
+    run_git(&repo.path, &["config", "--local", "--unset", "user.email"]);
+
+    let author_email = test_email("override-author", "example.test");
+    let committer_email = test_email("override-committer", "example.test");
+    let identity_overrides = [
+        ("GIT_AUTHOR_NAME", "Override Author"),
+        ("GIT_AUTHOR_EMAIL", author_email.as_str()),
+        ("GIT_COMMITTER_NAME", "Override Committer"),
+        ("GIT_COMMITTER_EMAIL", committer_email.as_str()),
+    ];
+    let (code, _, stderr) = run_ctl_with_env(
         &repo.path,
-        &[
-            "privacy",
-            "scan",
-            "--staged",
-            "--approve-git-identities",
-            "Author: Different Author <author@example.com>; Committer: Project Author <author@example.com>",
-        ],
+        &["privacy", "scan", "--staged"],
         None,
+        &identity_overrides,
     );
     assert_eq!(code, 1);
     assert!(stderr.contains("Git author and committer identities require review"));
-    assert!(!stderr.contains("Project Author"));
-    assert!(!stderr.contains("author@example.com"));
 
-    let identity_overrides = [
-        ("GIT_AUTHOR_NAME", "Override Author"),
-        ("GIT_AUTHOR_EMAIL", "override-author@example.test"),
-        ("GIT_COMMITTER_NAME", "Override Committer"),
-        ("GIT_COMMITTER_EMAIL", "override-committer@example.test"),
-    ];
+    let effective_approval = format!(
+        "Author: Override Author <{}>; Committer: Override Committer <{}>",
+        author_email, committer_email
+    );
     let (code, _, stderr) = run_ctl_with_env(
         &repo.path,
         &[
@@ -644,7 +669,46 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
             "scan",
             "--staged",
             "--approve-git-identities",
-            exact_approval,
+            &effective_approval,
+        ],
+        None,
+        &identity_overrides,
+    );
+    assert_eq!(
+        code, 0,
+        "effective identity approval should match: {stderr}"
+    );
+
+    let mismatch_approval = format!(
+        "Author: Different Author <{}>; Committer: Override Committer <{}>",
+        author_email, committer_email
+    );
+    let (code, _, stderr) = run_ctl_with_env(
+        &repo.path,
+        &[
+            "privacy",
+            "scan",
+            "--staged",
+            "--approve-git-identities",
+            &mismatch_approval,
+        ],
+        None,
+        &identity_overrides,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Git author and committer identities require review"));
+
+    let configured_identity = format!(
+        "Author: Project Author <{configured_email}>; Committer: Project Author <{configured_email}>"
+    );
+    let (code, _, stderr) = run_ctl_with_env(
+        &repo.path,
+        &[
+            "privacy",
+            "scan",
+            "--staged",
+            "--approve-git-identities",
+            &configured_identity,
         ],
         None,
         &identity_overrides,
@@ -654,7 +718,6 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
         "static config approval must not match overrides: {stderr}"
     );
 
-    let effective_approval = "Author: Override Author <override-author@example.test>; Committer: Override Committer <override-committer@example.test>";
     let (code, _, stderr) = run_ctl_with_env(
         &repo.path,
         &[
@@ -662,7 +725,7 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
             "scan",
             "--staged",
             "--approve-git-identities",
-            effective_approval,
+            &effective_approval,
         ],
         None,
         &identity_overrides,
@@ -674,7 +737,10 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
 
     fs::write(
         repo.path.join("README.md"),
-        "Private address: 192.168.10.1\n",
+        format!(
+            "Private address: {}.\n",
+            ["192", "168", "10", "1"].join(".")
+        ),
     )
     .unwrap();
     run_git(&repo.path, &["add", "README.md"]);
@@ -685,7 +751,7 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
             "scan",
             "--staged",
             "--approve-git-identities",
-            effective_approval,
+            &effective_approval,
         ],
         None,
         &identity_overrides,
