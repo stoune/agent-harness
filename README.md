@@ -7,22 +7,24 @@
 
 ## What It Is
 
-`agent-harness` is a portable toolkit that attaches ready-to-use AI coding rules, safety guardrails, task workflows, and stack checks to any software repository in a single command.
+`agent-harness` is a portable toolkit whose primary purpose is to support task workflows for people and AI coding agents. It provides planning instructions, task cards, and local coordination for both lightweight and more structured development processes.
+
+The local `agent-ctl` CLI supports that workflow by creating and validating cards, synchronizing roadmap indexes, and managing temporary claims across worktrees. Guardrails, privacy checks, stack-specific checks, and UI tools are supporting capabilities.
 
 It combines three parts:
 
-- **Global chat skills** (`/bootstrap-harness`, `/task`, `/stitch-mockup-to-prd`) for bootstrapping projects and planning work directly in your IDE or CLI agent without document ceremony;
+- **Global chat skills** (`/bootstrap-harness`, `/task`, `/prd-to-rfc`) for bootstrapping projects and planning work with the appropriate level of detail;
 - **A modular `Copier` template** that generates only the files matching your repository stack and upgrades cleanly later;
-- **A fast local CLI (`agent-ctl`)** that manages conflict-free task cards, Git/agent safety hooks, secret scans, and UI mockup checks.
+- **A fast local CLI (`agent-ctl`)** that supports task planning and coordination, plus Git/agent safety hooks, privacy scans, and UI mockup checks.
 
 ---
 
 ## Why Use It
 
+- **Choose the task workflow.** In `lite` mode, small fixes need no planning files and features use one short spec card. In `standard` mode, product requirements and technical RFCs are separate, and accepted work is decomposed into implementation slices. With a sharded roadmap, these slices use task cards. ADRs remain a repository-specific decision practice, not an automated approval gate.
+- **Coordinate parallel work.** Separate task cards reduce contention over a shared plan; temporary claims record active work across `git worktree` checkouts. They do not eliminate Git conflicts or replace review.
 - **Stop copying agent rules by hand across repositories.** Attach a proven setup in one command and pull future improvements via `copier update` without overwriting local project rules.
 - **Keep every project clean of foreign tooling.** Kotlin, Rust, TypeScript, and Terraform repositories get only native instructions and linters — never unwanted Python scripts, `pyproject.toml`, or `.venv`.
-- **Lightweight workflow without `PRD / RFC / ADR` document sprawl.** Small fixes happen right in chat with zero extra files, features fit into **one short task card** (`docs/tasks/<ID>.md`) via `/task`, and technical choices add **one row** to `docs/decisions.md`.
-- **Run parallel agents without Git merge conflicts.** Tasks live in separate `docs/tasks/<ID>.md` cards so multiple agent sessions or `git worktree` checkouts never fight over one shared plan file.
 - **Catch destructive commands before they run.** Local hooks block risky shell actions (`terraform destroy`, broad process kills, unapproved `git push`, staged secrets) in milliseconds with no CI lock-in.
 
 ---
