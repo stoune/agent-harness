@@ -12,7 +12,7 @@
 | Commit co-author enabled | If the setting is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
 | Commit co-author disabled | If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer from each new commit message. |
 | Existing commits | Do not rewrite existing commits. |
-| Git stash | Do not run mutating `git stash` commands; commit or keep changes explicitly. |
+| Git stash | Record status, identify the changes, and confirm a restore plan first. Stash agent-owned changes, or other changes only with explicit user approval. Before `drop` or `clear`, identify the stash entries and proceed only on explicit user instruction. Before a merge or branch switch, check the target worktree; if it is dirty, preserve its changes and stop or use a separate clean worktree. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
 | Worktree scope | When practical, start the session in the target worktree. Verify its branch before the first change. |

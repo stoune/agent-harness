@@ -8,7 +8,7 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 | --- | --- |
 | Protected branches | Do not force-mutate `main` or `master`. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
-| Git stash | Do not use `git stash` to hide user changes. Check the target worktree before a merge or branch switch; proceed if clean, otherwise preserve its changes and stop or use a separate clean worktree. Stash only agent-owned changes after recording the status and confirming a restoration plan. |
+| Git stash | Do not use `git stash` to hide user changes or bypass review. Before stashing, record the status, identify the exact changes, and confirm a restoration plan. Stash only agent-owned changes unless the user explicitly authorizes other changes. Before `drop` or `clear`, identify the stash entries and proceed only on explicit user instruction. Before a merge or branch switch, check the target worktree; if it is dirty, preserve its changes and stop or use a separate clean worktree. |
 | Copilot co-author | `.githooks/commit-msg` removes the exact Copilot trailer from new commit messages because `[guardrails].include_copilot_coauthor` is `false`. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |

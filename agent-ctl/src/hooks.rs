@@ -592,18 +592,6 @@ fn check_git_tokens(
                 "`git {subcmd}` is disabled by harness policy (set {env_label}=1 only on explicit user instruction)."
             ));
         }
-        "stash" => {
-            let allowed_read_only = matches!(
-                args.first().map(String::as_str),
-                Some("list" | "show" | "-h" | "--help")
-            );
-            if !allowed_read_only {
-                return Some(
-                    "`git stash` mutations are forbidden by harness policy; keep or commit work explicitly."
-                        .to_string(),
-                );
-            }
-        }
         "checkout" | "switch" => {
             if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
                 return None;
@@ -1120,15 +1108,33 @@ mod tests {
     }
 
     #[test]
-    fn blocks_named_process_kills_and_stash_mutations() {
+    fn allows_explicit_stash_operations() {
+        let cfg = HarnessConfig::default();
+        for command in [
+            "git stash",
+            "git stash push -u -m agent-work",
+            "git stash save agent-work",
+            "git stash pop",
+            "git stash apply",
+            "git stash list",
+            "git stash show -p",
+            "git stash drop stash@{0}",
+            "git stash clear",
+            "git stash branch recovery",
+        ] {
+            assert!(
+                check_shell_command(command, &cfg, false).is_none(),
+                "expected `{command}` to be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn blocks_named_process_kills() {
         let cfg = HarnessConfig::default();
         assert!(check_shell_command("Stop-Process -Name cargo", &cfg, false).is_some());
         assert!(check_shell_command("Stop-Process -Id 1234", &cfg, false).is_none());
         assert!(check_shell_command("taskkill /F /IM node.exe", &cfg, false).is_some());
-        assert!(check_shell_command("git stash", &cfg, false).is_some());
-        assert!(check_shell_command("git stash pop", &cfg, false).is_some());
-        assert!(check_shell_command("git stash list", &cfg, false).is_none());
-        assert!(check_shell_command("git stash show -p", &cfg, false).is_none());
     }
 
     #[test]

@@ -21,4 +21,5 @@
 | [`T-011`](./tasks/T-011.md) | `P1` | `done` (2026-12-08) | — | **Add scoped privacy scanner suppressions** — Allow reasoned region annotations to suppress privacy findings in explicit file spans. |
 | [`T-012`](./tasks/T-012.md) | `P1` | `done` (2026-12-08) | — | **Configure Copilot co-author policy** — Let each generated repository control Copilot co-author trailers for future agent commits. |
 | [`T-013`](./tasks/T-013.md) | `P1` | `done` (2026-12-08) | — | **Add fingerprinted privacy exceptions** — Suppress one privacy rule for a unique, hashed file fragment without line-number anchors. |
+| [`T-015`](./tasks/T-015.md) | `P1` | `done` (2026-12-08) | — | **Allow guarded Git stash operations** — Allow guarded Git stash operations |
 <!-- END GENERATED TASKS -->
