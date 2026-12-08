@@ -19,9 +19,12 @@ export function renderPage() {
     .checkbox-filter input { margin: 0; }
     button { padding: .45rem .75rem; color: ButtonText; background: ButtonFace; border: 1px solid GrayText; border-radius: .35rem; cursor: pointer; }
     button:disabled { cursor: wait; opacity: .65; }
+    .checkbox-control { display: inline-flex; align-items: center; gap: .4rem; }
+    .checkbox-control input { width: 1rem; height: 1rem; accent-color: Highlight; }
     :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
     #message { min-height: 1.5em; }
-    #message[data-error="true"] { color: #b42318; }
+    #message[data-error="true"] { border-inline-start: .25rem solid currentColor; padding-inline-start: .5rem; font-weight: 600; }
+    #last-refresh { color: GrayText; }
     #task-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: .8rem; }
     article { border: 1px solid GrayText; border-radius: .55rem; padding: .9rem; }
     article h2 { margin: 0 0 .45rem; font-size: 1.05rem; overflow-wrap: anywhere; }
@@ -51,6 +54,7 @@ export function renderPage() {
       </label>
       <span id="count"></span>
     </div>
+    <p id="last-refresh">Останнє успішне оновлення: ще не було.</p>
     <p id="message" role="status" aria-live="polite" aria-atomic="true">Завантаження завдань…</p>
     <section id="task-list" aria-label="Картки завдань"></section>
   </main>
@@ -78,6 +82,11 @@ export function renderPage() {
       option.textContent = text;
       statusFilter.append(option);
     }
+    const refreshButton = document.querySelector("#refresh");
+    const lastRefresh = document.querySelector("#last-refresh");
+    const pendingSelections = new Map();
+    const activeSaves = new Set();
+    let refreshing = false;
 
     function showMessage(text, isError = false) {
       message.textContent = text;
@@ -86,9 +95,26 @@ export function renderPage() {
 
     async function requestJson(path, options) {
       const response = await fetch(path, options);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Запит не виконано.");
+      let result;
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("Сервер повернув некоректну відповідь.");
+      }
+      if (!response.ok || result?.error) throw new Error(result?.error || "Запит не виконано.");
       return result;
+    }
+
+    function focusedControlKey() {
+      const active = document.activeElement;
+      return active instanceof HTMLElement ? active.dataset.focusKey : null;
+    }
+
+    function restoreFocus(key) {
+      if (!key) return;
+      const target = [...document.querySelectorAll("[data-focus-key]")]
+        .find((element) => element.dataset.focusKey === key);
+      (target && !target.disabled ? target : showDone).focus({ preventScroll: true });
     }
 
     function makeTaskCard(task) {
@@ -122,18 +148,29 @@ export function renderPage() {
       label.textContent = "Статус";
       select.id = selectId;
       select.setAttribute("aria-label", "Статус для " + task.id);
+      select.dataset.focusKey = "status:" + task.id;
       for (const [value, text] of Object.entries(statusLabels)) {
         const option = document.createElement("option");
         option.value = value;
         option.textContent = text;
-        option.selected = value === task.status;
         select.append(option);
       }
+      select.value = pendingSelections.has(task.id) ? pendingSelections.get(task.id) : task.status;
+      select.addEventListener("change", () => pendingSelections.set(task.id, select.value));
       const save = document.createElement("button");
       save.type = "button";
       save.textContent = "Зберегти";
+      save.setAttribute("aria-label", "Зберегти статус для " + task.id);
+      save.dataset.focusKey = "save:" + task.id;
+      save.disabled = refreshing || activeSaves.size > 0;
       save.addEventListener("click", async () => {
-        save.disabled = true;
+        if (refreshing || activeSaves.size) return;
+        const currentTask = tasks.get(task.id);
+        if (!currentTask) return;
+        const selectedStatus = select.value;
+        activeSaves.add(task.id);
+        refreshButton.disabled = true;
+        renderTasks();
         showMessage("Збереження статусу " + task.id + "…");
         try {
           const updated = await requestJson("/api/tasks/status", {
@@ -141,17 +178,20 @@ export function renderPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               id: task.id,
-              expectedStatus: task.status,
-              status: select.value
+              expectedStatus: currentTask.status,
+              status: selectedStatus,
+              expectedRevision: currentTask.revision
             })
           });
           tasks.set(updated.id, updated);
-          renderTasks();
+          if (pendingSelections.get(task.id) === selectedStatus) pendingSelections.delete(task.id);
           showMessage("Статус " + task.id + " оновлено.");
         } catch (error) {
           showMessage(error.message, true);
         } finally {
-          save.disabled = false;
+          activeSaves.delete(task.id);
+          refreshButton.disabled = false;
+          renderTasks();
         }
       });
       controls.append(label, select, save);
@@ -160,39 +200,67 @@ export function renderPage() {
     }
 
     function renderTasks() {
+      const focusKey = focusedControlKey();
       const query = filter.value.trim().toLocaleLowerCase();
       const selectedStatus = statusFilter.value;
       const visible = [...tasks.values()].filter((task) =>
         (!selectedStatus || task.status === selectedStatus)
         && (!hideCompleted.checked || task.status !== "done")
-        && [task.id, task.title, task.summary].some((value) => value.toLocaleLowerCase().includes(query))
+        && [task.id, task.title, task.summary].some((value) => String(value || "").toLocaleLowerCase().includes(query))
       );
       taskList.replaceChildren();
-      count.textContent = visible.length + " з " + tasks.size + " завдань";
+      const filtered = [...tasks.values()].filter((task) =>
+        [task.id, task.title, task.summary].some((value) => String(value || "").toLocaleLowerCase().includes(query))
+      );
+      count.textContent = visible.length + " показано · " + filtered.length + " за фільтром · " + tasks.size + " загалом";
       if (!visible.length) {
         const empty = document.createElement("p");
         empty.className = "empty";
         empty.textContent = tasks.size ? "За вибраними фільтрами завдань немає." : "У docs/tasks/ ще немає карток.";
         taskList.append(empty);
-        return;
+      } else {
+        for (const task of visible) taskList.append(makeTaskCard(task));
       }
-      for (const task of visible) taskList.append(makeTaskCard(task));
+      restoreFocus(focusKey);
     }
 
     async function refreshTasks() {
+      if (refreshing || activeSaves.size) return;
+      refreshing = true;
+      refreshButton.disabled = true;
+      renderTasks();
       showMessage("Завантаження завдань…");
       try {
         const result = await requestJson("/api/tasks");
-        tasks.clear();
-        for (const task of result) tasks.set(task.id, task);
+        if (!Array.isArray(result)) throw new Error("Сервер повернув некоректний список завдань.");
+        const refreshedIds = new Set();
+        for (const task of result) {
+          refreshedIds.add(task.id);
+          tasks.set(task.id, task);
+        }
+        for (const id of tasks.keys()) {
+          if (!refreshedIds.has(id)) {
+            tasks.delete(id);
+            pendingSelections.delete(id);
+          }
+        }
         renderTasks();
+        const refreshedAt = new Date();
+        const time = document.createElement("time");
+        time.dateTime = refreshedAt.toISOString();
+        time.textContent = refreshedAt.toLocaleString();
+        lastRefresh.replaceChildren("Останнє успішне оновлення: ", time);
         showMessage("Список завдань оновлено.");
       } catch (error) {
         showMessage(error.message, true);
+      } finally {
+        refreshing = false;
+        refreshButton.disabled = false;
+        renderTasks();
       }
     }
 
-    document.querySelector("#refresh").addEventListener("click", refreshTasks);
+    refreshButton.addEventListener("click", refreshTasks);
     filter.addEventListener("input", renderTasks);
     statusFilter.addEventListener("change", renderTasks);
     hideCompleted.addEventListener("change", renderTasks);

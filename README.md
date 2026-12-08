@@ -89,6 +89,8 @@ sh ./scripts/fast-gates.sh
 
 The canvas displays cards from `docs/tasks/`. To change a status, select it on a card and click **Зберегти** (Save); click **Оновити список** (Refresh list) to load external changes. Status updates are written to the Markdown card. If the canvas is not listed, reload extensions or start a new Copilot session.
 
+Completed cards are hidden by default; the show-completed filter is not an archive and does not change files. The list loads all cards and does not poll for external changes. Board saves check the loaded file revision and report conflicts; refresh and retry if a card changed. This check is not a full atomic compare-and-swap against editors that do not use the board lock. The existing canvas action checks the expected status only. The local adapter is not a sandbox, does not manage claims or enforce dependency rules, and does not sync the roadmap; run `agent-ctl plan sync` separately when needed.
+
 This is a native canvas for hosts that support Copilot SDK Extensions. OpenCode does not open it automatically; in OpenCode, view or edit the cards directly in `docs/tasks/`.
 
 With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. Start OpenCode at the repository root; tool-hook parity is not included.

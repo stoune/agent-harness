@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -15,6 +15,10 @@ export const TASK_STATUSES = [
 const taskIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const statusSet = new Set(TASK_STATUSES);
 const updateQueues = new Map();
+
+function revisionOf(text) {
+    return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 export class TaskStoreError extends Error {
     constructor(code, message, httpStatus = 400) {
@@ -134,7 +138,7 @@ export async function listTasks(workspaceRoot) {
             throw new TaskStoreError("INVALID_CARD", `Duplicate task ID ${task.id}.`, 500);
         }
         seenIds.add(task.id);
-        tasks.push(task);
+        tasks.push({ ...task, revision: revisionOf(text) });
     }
     return tasks;
 }
@@ -296,8 +300,12 @@ function serializeUpdate(source, operation) {
     });
 }
 
-export async function updateTaskStatus(workspaceRoot, id, expectedStatus, status) {
+export async function updateTaskStatus(workspaceRoot, id, expectedStatus, status, expectedRevision) {
     validateStatusInput(id, expectedStatus, status);
+    if (expectedRevision !== undefined
+        && (typeof expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(expectedRevision))) {
+        throw new TaskStoreError("INVALID_INPUT", "Expected revision is invalid.", 400);
+    }
     const source = join(taskDirectory(workspaceRoot), `${id}.md`);
     return serializeUpdate(source, () => withFileLock(source, async () => {
         let text;
@@ -314,19 +322,21 @@ export async function updateTaskStatus(workspaceRoot, id, expectedStatus, status
         if (current.id !== id) {
             throw new TaskStoreError("NOT_FOUND", `Task ${id} was not found.`, 404);
         }
-        if (current.status !== expectedStatus) {
+        const revision = revisionOf(text);
+        if (current.status !== expectedStatus || (expectedRevision !== undefined && expectedRevision !== revision)) {
             throw new TaskStoreError(
                 "CONFLICT",
-                `Task ${id} changed from ${expectedStatus} to ${current.status}; refresh and retry.`,
+                `Task ${id} changed since it was loaded; refresh and retry.`,
                 409,
             );
         }
         if (current.status === status) {
-            return current;
+            return { ...current, revision };
         }
 
         const updated = new Date().toISOString().slice(0, 10);
-        await writeAtomically(source, replaceCardStatus(text, source, status, updated), text);
-        return { ...current, status, updated };
+        const newText = replaceCardStatus(text, source, status, updated);
+        await writeAtomically(source, newText, text);
+        return { ...current, status, updated, revision: revisionOf(newText) };
     }));
 }

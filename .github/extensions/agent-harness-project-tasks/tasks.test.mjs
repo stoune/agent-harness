@@ -116,3 +116,22 @@ test("serializes simultaneous status changes and rejects a held cross-process lo
         (error) => error instanceof TaskStoreError && error.code === "CONFLICT",
     );
 });
+
+test("rejects a stale revision even when the status did not change", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const path = join(taskDirectory, "T-901.md");
+    await writeFile(path, taskCard(), "utf8");
+    const [original] = await listTasks(root);
+    await writeFile(path, taskCard().replace("Keep this body unchanged.", "Edited elsewhere."), "utf8");
+
+    await assert.rejects(
+        updateTaskStatus(root, original.id, original.status, "blocked", original.revision),
+        (error) => error instanceof TaskStoreError && error.code === "CONFLICT",
+    );
+    assert.match(await readFile(path, "utf8"), /Edited elsewhere\./);
+
+    const [current] = await listTasks(root);
+    const saved = await updateTaskStatus(root, current.id, current.status, "blocked", current.revision);
+    assert.notEqual(saved.revision, current.revision);
+    assert.equal(saved.revision, (await listTasks(root))[0].revision);
+});
