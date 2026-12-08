@@ -134,7 +134,7 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | Command | Behavior |
 |---|---|
 | `hook session-start` | Injects concise startup context: current branch, `linked_worktree`, active `[CLAIMED]` tasks, and ready task IDs. |
-| `hook pre-tool-use` | Parses tool JSON from `stdin` (**fail-closed** if `harness.toml` is malformed). Blocks name-based process kills (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), mutating `git stash` subcommands, unapproved `git push`/`fetch` (unless `AGENT_ALLOW_GIT_REMOTE=1`), direct `protected_branches` mutations, and custom `deny_rules` (including `terraform destroy` and `apply -auto-approve`). |
+| `hook pre-tool-use` | Parses tool JSON from `stdin` (**fail-closed** if `harness.toml` is malformed). Blocks name-based process kills (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), mutating `git stash` subcommands, unapproved `git push`/`fetch`, direct `protected_branches` mutations, and custom `deny_rules` (including `terraform destroy` and `apply -auto-approve`). The Git remote gate requests approval instead when `interactive_approval = true`; see below. |
 | `hook normalize-lf` | Atomically converts `CRLF -> LF` on text files while skipping binaries, symlinks, and `.bat`/`.cmd` scripts. |
 | `hook commit-msg` | Removes only the exact Copilot co-author trailer from a new commit message when `guardrails.include_copilot_coauthor = false`; leaves it unchanged when `true`. Other trailers and existing commit history are untouched. |
 | `privacy scan` | Heuristically checks tracked and non-ignored working-tree files, or staged Git blobs with `--staged`, for selected patterns such as `.env` files/references, local paths, private IPv4 addresses, and staged Git identities. It is not exhaustive credential detection or a substitute for review. Scan failures are reported explicitly. |
@@ -207,6 +207,8 @@ print(hashlib.sha256(fragment).hexdigest())
 ```
 
 For a matching `approval_rules` entry, `approval_required_env` (default: `AGENT_APPROVED_LIVE_OPERATION`) grants approval only when its value is a case-insensitive substring of the command and is at least 8 characters long. The value `1` does not grant approval. Ask the user first, then set the variable to the approved command phrase.
+
+Set `guardrails.interactive_approval = true` to emit a native `ask` decision instead of denying commands that require an approval rule or the Git remote gate. It defaults to `false`; unrelated hard denials and invalid rules still deny the command. A non-interactive Copilot CLI test denied `ask`; [GitHub documents](https://docs.github.com/en/copilot/reference/hooks-reference#pretooluse-decision-control) the same behavior for CLI autopilot and cloud sessions. An interactive prompt has not yet been verified; check your host before relying on it.
 
 `--staged` inspects the index contents, not the working-tree copies. The scan accepts the effective author and committer identities without approval when both match repository-local `user.name` and `user.email`. If an environment override changes either identity, or no matching repository-local identity exists, the scan reports a privacy finding unless this single invocation includes `--approve-git-identities "Author: <exact name and email>; Committer: <exact name and email>"`. The value must exactly match both identities Git will use, including `GIT_AUTHOR_*` and `GIT_COMMITTER_*` overrides. This approval only acknowledges identity and does not suppress file-content findings.
 

@@ -28,14 +28,14 @@ struct SessionStartOutput {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PreToolUseDenyOutput {
+struct PreToolUseDecisionOutput {
     permission_decision: &'static str,
     permission_decision_reason: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ClaudePreToolUseDenyOutput {
+struct ClaudePreToolUseDecisionOutput {
     hook_specific_output: ClaudeHookSpecificOutput,
 }
 
@@ -45,6 +45,12 @@ struct ClaudeHookSpecificOutput {
     hook_event_name: &'static str,
     permission_decision: &'static str,
     permission_decision_reason: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum HookDecision {
+    Deny(String),
+    Ask(String),
 }
 
 fn hooks_skipped(config: &HarnessConfig) -> bool {
@@ -192,9 +198,11 @@ pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
     let config = match HarnessConfig::load(repo_root) {
         Ok(cfg) => cfg,
         Err(err) => {
-            print_pre_tool_use_deny(
+            print_pre_tool_use_decision(
                 claude_hook,
-                format!("Invalid .github/harness.toml configuration (fail-closed): {err}"),
+                HookDecision::Deny(format!(
+                    "Invalid .github/harness.toml configuration (fail-closed): {err}"
+                )),
             );
             return 0;
         }
@@ -202,8 +210,8 @@ pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
     if hooks_skipped(&config) {
         return 0;
     }
-    if let Some(reason) = evaluate_pre_tool_payload(&raw, &config, git_remote_allowed(&config)) {
-        print_pre_tool_use_deny(claude_hook, reason);
+    if let Some(decision) = evaluate_pre_tool_payload(&raw, &config, git_remote_allowed(&config)) {
+        print_pre_tool_use_decision(claude_hook, decision);
     }
     0
 }
@@ -218,12 +226,16 @@ fn is_claude_hook_payload(raw_json: &str) -> bool {
         })
 }
 
-fn print_pre_tool_use_deny(claude_hook: bool, reason: String) {
+fn print_pre_tool_use_decision(claude_hook: bool, decision: HookDecision) {
+    let (permission_decision, reason) = match decision {
+        HookDecision::Deny(reason) => ("deny", reason),
+        HookDecision::Ask(reason) => ("ask", reason),
+    };
     if claude_hook {
-        let out = ClaudePreToolUseDenyOutput {
+        let out = ClaudePreToolUseDecisionOutput {
             hook_specific_output: ClaudeHookSpecificOutput {
                 hook_event_name: "PreToolUse",
-                permission_decision: "deny",
+                permission_decision,
                 permission_decision_reason: reason,
             },
         };
@@ -231,8 +243,8 @@ fn print_pre_tool_use_deny(claude_hook: bool, reason: String) {
             println!("{json}");
         }
     } else {
-        let out = PreToolUseDenyOutput {
-            permission_decision: "deny",
+        let out = PreToolUseDecisionOutput {
+            permission_decision,
             permission_decision_reason: reason,
         };
         if let Ok(json) = serde_json::to_string(&out) {
@@ -245,7 +257,7 @@ pub fn evaluate_pre_tool_payload(
     raw_json: &str,
     config: &HarnessConfig,
     allow_remote: bool,
-) -> Option<String> {
+) -> Option<HookDecision> {
     let payload: Value = serde_json::from_str(raw_json).ok()?;
     let obj = payload.as_object()?;
 
@@ -275,7 +287,28 @@ pub fn evaluate_pre_tool_payload(
     }
 
     let command = extract_command(obj)?;
-    check_shell_command(&command, config, allow_remote)
+    if !config.guardrails.interactive_approval {
+        return check_shell_command(&command, config, allow_remote).map(HookDecision::Deny);
+    }
+
+    for rule in &config.guardrails.approval_rules {
+        if let Err(err) = Regex::new(&rule.pattern) {
+            return Some(HookDecision::Deny(format!(
+                "Invalid approval_rules regex {:?} in .github/harness.toml: {err}",
+                rule.pattern
+            )));
+        }
+    }
+    let mut hard_denials = config.clone();
+    hard_denials.guardrails.approval_rules.clear();
+    if let Some(reason) = check_shell_command(&command, &hard_denials, true) {
+        return Some(HookDecision::Deny(reason));
+    }
+    check_shell_command(&command, config, allow_remote).map(|_| {
+        HookDecision::Ask(
+            "Review the complete command and its effects before approving.".to_string(),
+        )
+    })
 }
 
 fn extract_command(obj: &serde_json::Map<String, Value>) -> Option<String> {
@@ -1011,6 +1044,53 @@ pub fn normalize_file_to_lf(path: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::config::{ApprovalRuleConfig, DenyRuleConfig};
+
+    #[test]
+    fn interactive_approval_is_opt_in_and_keeps_hard_denials() {
+        let mut cfg = HarnessConfig::default();
+        let push =
+            r#"{"toolName":"powershell","toolArgs":{"command":"git push origin feature/example"}}"#;
+        assert!(matches!(
+            evaluate_pre_tool_payload(push, &cfg, false),
+            Some(HookDecision::Deny(_))
+        ));
+
+        cfg.guardrails.interactive_approval = true;
+        assert!(matches!(
+            evaluate_pre_tool_payload(push, &cfg, false),
+            Some(HookDecision::Ask(_))
+        ));
+        let mixed = r#"{"toolName":"powershell","toolArgs":{"command":"git push origin feature/example; Stop-Process -Name cargo"}}"#;
+        assert!(matches!(
+            evaluate_pre_tool_payload(mixed, &cfg, false),
+            Some(HookDecision::Deny(_))
+        ));
+
+        cfg.guardrails.approval_rules.push(ApprovalRuleConfig {
+            pattern: "[".to_string(),
+            reason: "Invalid rule".to_string(),
+        });
+        assert!(matches!(
+            evaluate_pre_tool_payload(push, &cfg, false),
+            Some(HookDecision::Deny(_))
+        ));
+    }
+
+    #[test]
+    fn interactive_approval_applies_to_configured_rules() {
+        let mut cfg = HarnessConfig::default();
+        cfg.guardrails.interactive_approval = true;
+        cfg.guardrails.approval_required_env = "AGENT_CTL_TEST_INTERACTIVE_RULE".to_string();
+        cfg.guardrails.approval_rules.push(ApprovalRuleConfig {
+            pattern: "publish".to_string(),
+            reason: "Publication requires approval.".to_string(),
+        });
+        let payload = r#"{"toolName":"bash","toolArgs":{"command":"publish release"}}"#;
+        assert!(matches!(
+            evaluate_pre_tool_payload(payload, &cfg, false),
+            Some(HookDecision::Ask(_))
+        ));
+    }
 
     #[test]
     fn approval_guidance_matches_content_bound_environment_contract() {

@@ -218,6 +218,28 @@ fn end_to_end_single_plan_sync_claims_and_session_start() {
 }
 
 #[test]
+fn hook_interactive_approval_outputs_native_and_claude_decisions() {
+    let repo = TempRepo::new("interactive-approval");
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(
+        repo.path.join(".github").join("harness.toml"),
+        "[guardrails]\ninteractive_approval = true\n",
+    )
+    .unwrap();
+    let native = r#"{"toolName":"bash","toolArgs":{"command":"git push origin feature/example"}}"#;
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["hook", "pre-tool-use"], Some(native));
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let output: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(output["permissionDecision"], "ask");
+
+    let claude = r#"{"hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"git push origin feature/example"}}"#;
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["hook", "pre-tool-use"], Some(claude));
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let output: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "ask");
+}
+
+#[test]
 fn live_approval_privacy_and_lessons() {
     let repo = TempRepo::new("approval");
     fs::create_dir_all(repo.path.join(".github")).unwrap();

@@ -7,6 +7,7 @@
 <!-- BEGIN GENERATED TASKS -->
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
+| [`T-014`](./tasks/T-014.md) | `P1` | `in_progress` (2026-12-08) | — | **Request interactive approval for guarded operations** — Offer an opt-in native approval prompt without weakening default denials. |
 | [`T-001`](./tasks/T-001.md) | `P1` | `done` (2026-11-30) | — | **Baseline modular harness and lite workflow** — Implement Copier template, native agent-ctl CLI, global skills, and simplified single-card workflow. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-003`](./tasks/T-003.md) | `P1` | `done` (2026-12-02) | — | **Add opt-in ty Python quality profile** — Add explicit ty checker selection without weakening existing default gates |
