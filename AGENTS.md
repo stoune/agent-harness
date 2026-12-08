@@ -8,7 +8,7 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 | --- | --- |
 | Protected branches | Do not force-mutate `main` or `master`. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
-| Git stash | Do not run mutating `git stash` commands; keep or commit changes explicitly. |
+| Git stash | Do not use `git stash` to hide user changes. Check the target worktree before a merge or branch switch; proceed if clean, otherwise preserve its changes and stop or use a separate clean worktree. Stash only agent-owned changes after recording the status and confirming a restoration plan. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
 | Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. |
