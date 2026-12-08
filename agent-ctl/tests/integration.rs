@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use sha2::{Digest, Sha256};
+
 static COUNTER: AtomicU64 = AtomicU64::new(1);
 
 struct TempRepo {
@@ -48,8 +50,68 @@ fn run_git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {:?} failed", args);
 }
 
+fn run_git_with_input(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("git command");
+    child
+        .stdin
+        .take()
+        .expect("git stdin")
+        .write_all(input)
+        .expect("write git stdin");
+    let output = child.wait_with_output().expect("wait for git");
+    assert!(
+        output.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("git output is UTF-8")
+        .trim()
+        .to_string()
+}
+
+fn git_blob_oid(dir: &Path, bytes: &[u8]) -> String {
+    run_git_with_input(dir, &["hash-object", "-w", "--stdin"], bytes)
+}
+
 fn test_email(local_part: &str, domain: &str) -> String {
     [local_part, "@", domain].concat()
+}
+
+fn sample_git_arguments() -> String {
+    let at = "@";
+    let operation = "commit";
+    ["$gitArguments = ", at, "('", operation, "', '--help')"].concat()
+}
+
+fn test_fingerprint(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+fn write_privacy_exception(
+    repo: &TempRepo,
+    path: &str,
+    rule: &str,
+    line_count: usize,
+    sha256: &str,
+    reason: &str,
+) {
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(
+        repo.path.join(".github").join("harness.toml"),
+        format!(
+            "[[privacy.exceptions]]\npath = {path:?}\nrule = {rule:?}\nline_count = {line_count}\nsha256 = {sha256:?}\nreason = {reason:?}\n"
+        ),
+    )
+    .unwrap();
 }
 
 fn run_ctl(dir: &Path, args: &[&str], stdin_data: Option<&str>) -> (i32, String, String) {
@@ -569,6 +631,677 @@ fn privacy_scan_reads_staged_blobs_and_detects_private_ipv4_only() {
 }
 
 #[test]
+fn privacy_exceptions_use_exact_fingerprints_and_survive_line_moves() {
+    let repo = TempRepo::new("privacy-exception-fingerprint");
+    let sample = sample_git_arguments();
+    assert_eq!(
+        test_fingerprint(&sample),
+        "38da7cc0509365ef2c29abca7a20dae80107d1787c4fed8b3a513179820948d8"
+    );
+    fs::create_dir_all(repo.path.join("scripts")).unwrap();
+    let file = repo.path.join("scripts").join("arguments.ps1");
+    write_privacy_exception(
+        &repo,
+        "scripts/arguments.ps1",
+        "possible-commit-author-or-private-email",
+        1,
+        "38da7cc0509365ef2c29abca7a20dae80107d1787c4fed8b3a513179820948d8",
+        "Documented Git argument example.",
+    );
+
+    fs::write(&file, format!("{sample}\n")).unwrap();
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("suppressed 1 finding"));
+
+    fs::write(&file, format!("Moved unchanged line.\n{sample}\n")).unwrap();
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("suppressed 1 finding"));
+
+    let edited = sample.replace("--help", "--version");
+    fs::write(&file, format!("{edited}\n")).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("has no matching window"));
+    assert!(stderr.contains(
+        "privacy exception scripts/arguments.ps1 (possible-commit-author-or-private-email)"
+    ));
+    assert!(stderr.contains("possible commit author or private email"));
+    assert!(!stderr.contains("--version"));
+
+    fs::write(&file, format!("{sample}\n{sample}\n")).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("matches multiple windows"));
+    assert!(stderr.contains(
+        "privacy exception scripts/arguments.ps1 (possible-commit-author-or-private-email)"
+    ));
+    assert!(stderr.contains("arguments.ps1:1: possible commit author or private email"));
+    assert!(stderr.contains("arguments.ps1:2: possible commit author or private email"));
+}
+
+#[test]
+fn privacy_exceptions_can_apply_multiple_rule_scoped_windows() {
+    let repo = TempRepo::new("privacy-exception-multiple");
+    let sample = sample_git_arguments();
+    let address_line = format!("Endpoint {}.", ["10", "20", "30", "40"].join("."));
+    let local_line = format!(
+        "Path {}",
+        ["D:", "\\", "Users", "\\", "FixtureUser\\repo"].concat()
+    );
+    let env_line = [".", "env", " secret value"].concat();
+    let text = format!("{sample}\n{address_line}\n{local_line}\n{env_line}\n");
+    fs::create_dir_all(repo.path.join("scripts")).unwrap();
+    fs::write(repo.path.join("scripts").join("example.ps1"), text).unwrap();
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(
+        repo.path.join(".github").join("harness.toml"),
+        format!(
+            "[[privacy.exceptions]]\npath = \"scripts/example.ps1\"\nrule = \"possible-commit-author-or-private-email\"\nline_count = 1\nsha256 = \"38da7cc0509365ef2c29abca7a20dae80107d1787c4fed8b3a513179820948d8\"\nreason = \"Git example\"\n\n[[privacy.exceptions]]\npath = \"scripts/example.ps1\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = {:?}\nreason = \"Address example\"\n",
+            test_fingerprint(&address_line)
+        ) + &format!(
+            "\n[[privacy.exceptions]]\npath = \"scripts/example.ps1\"\nrule = \"local-absolute-user-path\"\nline_count = 1\nsha256 = {:?}\nreason = \"Path example\"\n\n[[privacy.exceptions]]\npath = \"scripts/example.ps1\"\nrule = \"secret-like-env-reference\"\nline_count = 1\nsha256 = {:?}\nreason = \"Environment example\"\n",
+            test_fingerprint(&local_line),
+            test_fingerprint(&env_line)
+        ),
+    )
+    .unwrap();
+
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("suppressed 4 finding"));
+}
+
+#[test]
+fn privacy_exceptions_normalize_crlf_and_isolate_the_selected_rule() {
+    let repo = TempRepo::new("privacy-exception-rules");
+    fs::create_dir_all(repo.path.join("src")).unwrap();
+    let file = repo.path.join("src").join("fragment.txt");
+    let fragment = [
+        "first line  ",
+        "Endpoint ",
+        &["10", "1", "2", "3"].join("."),
+        ".",
+    ]
+    .concat();
+    let normalized_fragment = format!(
+        "first line  \nEndpoint {}.",
+        ["10", "1", "2", "3"].join(".")
+    );
+    write_privacy_exception(
+        &repo,
+        "src/fragment.txt",
+        "private-network-address",
+        2,
+        "d5d148402f1949d633c0e27073428e44b3939555174cfaa313245c9a129d4afb",
+        "Documented local endpoint example.",
+    );
+    assert_eq!(
+        test_fingerprint(&normalized_fragment),
+        "d5d148402f1949d633c0e27073428e44b3939555174cfaa313245c9a129d4afb"
+    );
+    fs::write(
+        &file,
+        format!("{}\r\n{}\r\n", &fragment[..12], &fragment[12..]),
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("suppressed 1 finding"));
+
+    let address = ["10", "20", "30", "40"].join(".");
+    let path = ["D:", "\\", "Users", "\\", "PrivateUser\\repo"].concat();
+    let combined_line = format!("Endpoint {address}; config {path}");
+    let isolated = TempRepo::new("privacy-exception-isolation");
+    let isolated_file = isolated.path.join("src").join("combined.txt");
+    fs::create_dir_all(isolated_file.parent().unwrap()).unwrap();
+    fs::write(&isolated_file, &combined_line).unwrap();
+    write_privacy_exception(
+        &isolated,
+        "src/combined.txt",
+        "private-network-address",
+        1,
+        &test_fingerprint(&combined_line),
+        "Documented local endpoint example.",
+    );
+    let (code, stdout, stderr) = run_ctl(&isolated.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stdout.contains("suppressed 1 finding"));
+    assert!(stderr.contains("local absolute user path"));
+    assert!(!stderr.contains("private-network address"));
+}
+
+#[test]
+fn privacy_exceptions_fail_closed_for_invalid_sections_and_entries() {
+    let repo = TempRepo::new("privacy-exception-invalid");
+    fs::write(repo.path.join("example.txt"), "Safe example.\n").unwrap();
+    let valid = |suffix: &str| {
+        format!(
+            "[[privacy.exceptions]]\npath = \"example.txt\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = \"{}\"\nreason = \"fixture\"{suffix}\n",
+            "0".repeat(64)
+        )
+    };
+    let malformed = [
+        "[privacy]\nunknown = true\n",
+        "[[privacy.exceptions]]\npath = \"src/*.txt\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nreason = \"fixture\"\n",
+        "[[privacy.exceptions]]\npath = \"src/../file.txt\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nreason = \"fixture\"\n",
+        "[[privacy.exceptions]]\npath = \"example.txt\"\nrule = \"unknown-rule\"\nline_count = 1\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nreason = \"fixture\"\n",
+        "[[privacy.exceptions]]\npath = \"example.txt\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = \"000000000000000000000000000000000000000000000000000000000000000G\"\nreason = \"fixture\"\n",
+        "[[privacy.exceptions]]\npath = \"example.txt\"\nrule = \"private-network-address\"\nline_count = 101\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nreason = \"fixture\"\n",
+        "[[privacy.exceptions]]\npath = \"example.txt\"\nrule = \"private-network-address\"\nline_count = 1\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nreason = \"   \"\n",
+        &valid("\nextra = true"),
+    ];
+    for config in malformed {
+        fs::create_dir_all(repo.path.join(".github")).unwrap();
+        fs::write(repo.path.join(".github").join("harness.toml"), config).unwrap();
+        let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+        assert_eq!(code, 2, "configuration must fail closed: {stderr}");
+        assert!(stderr.contains("Privacy scan error"));
+        assert!(!stderr.contains("000000000000"));
+    }
+
+    let invalid_paths = [
+        "/absolute.txt",
+        "C:/absolute.txt",
+        "./example.txt",
+        "src//example.txt",
+        "src\\example.txt",
+        "src/{one,two}.txt",
+    ];
+    for path in invalid_paths {
+        write_privacy_exception(
+            &repo,
+            path,
+            "private-network-address",
+            1,
+            &"0".repeat(64),
+            "fixture",
+        );
+        let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+        assert_eq!(code, 2, "path must fail closed: {path}");
+        assert!(stderr.contains("Privacy scan error"));
+    }
+}
+
+#[test]
+fn staged_privacy_exceptions_use_index_config_targets_and_keep_bypasses_closed() {
+    let repo = TempRepo::new("privacy-exception-index");
+    let sample = sample_git_arguments();
+    let file = repo.path.join("scripts").join("arguments.ps1");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, format!("{sample}\n")).unwrap();
+    run_git(&repo.path, &["add", "scripts/arguments.ps1"]);
+    run_git(&repo.path, &["commit", "-m", "Add indexed example"]);
+
+    write_privacy_exception(
+        &repo,
+        "scripts/arguments.ps1",
+        "possible-commit-author-or-private-email",
+        1,
+        "38da7cc0509365ef2c29abca7a20dae80107d1787c4fed8b3a513179820948d8",
+        "Documented Git argument example.",
+    );
+    run_git(&repo.path, &["add", ".github/harness.toml"]);
+    fs::write(&file, "Changed only in the worktree.\n").unwrap();
+    fs::write(
+        repo.path.join(".github").join("harness.toml"),
+        "broken = [\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(
+        code, 0,
+        "staged scan must use index config and target: {stderr}"
+    );
+    assert!(stdout.contains("suppressed 1 finding"));
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 2, "worktree scan must use worktree config");
+    assert!(stderr.contains("privacy configuration is invalid TOML"));
+
+    let absent = TempRepo::new("privacy-exception-absent-target");
+    write_privacy_exception(
+        &absent,
+        "src/missing.txt",
+        "private-network-address",
+        1,
+        &"0".repeat(64),
+        "fixture",
+    );
+    run_git(&absent.path, &["add", ".github/harness.toml"]);
+    let (code, _, stderr) = run_ctl(&absent.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("target is absent from the index"));
+
+    let no_index_config = TempRepo::new("privacy-exception-no-index-config");
+    fs::create_dir_all(no_index_config.path.join(".github")).unwrap();
+    fs::write(
+        no_index_config.path.join(".github").join("harness.toml"),
+        "broken = [\n",
+    )
+    .unwrap();
+    fs::write(
+        no_index_config.path.join("staged.txt"),
+        format!("Endpoint {}.\n", ["10", "20", "30", "40"].join(".")),
+    )
+    .unwrap();
+    run_git(&no_index_config.path, &["add", "staged.txt"]);
+    let (code, _, stderr) = run_ctl(
+        &no_index_config.path,
+        &["privacy", "scan", "--staged"],
+        None,
+    );
+    assert_eq!(code, 1, "worktree-only config must not affect index scan");
+    assert!(stderr.contains("private-network address"));
+    assert!(!stderr.contains("configuration is invalid"));
+
+    let bypass = TempRepo::new("privacy-exception-bypass");
+    let env_name = [".", "env"].concat();
+    fs::write(
+        bypass.path.join(&env_name),
+        format!("Endpoint {}.\n", ["10", "20", "30", "40"].join(".")),
+    )
+    .unwrap();
+    write_privacy_exception(
+        &bypass,
+        ".env",
+        "private-network-address",
+        1,
+        &test_fingerprint(&format!("Endpoint {}.", ["10", "20", "30", "40"].join("."))),
+        "Fixture for environment-file guard.",
+    );
+    run_git(&bypass.path, &["add", "-f", ".env", ".github/harness.toml"]);
+    let (code, _, stderr) = run_ctl(&bypass.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("environment file must not be committed"));
+    assert!(!stderr.contains("private-network address"));
+
+    let author_email = test_email("author", "example.invalid");
+    let committer_email = test_email("committer", "example.invalid");
+    let overrides = [
+        ("GIT_AUTHOR_NAME", "Unapproved Author"),
+        ("GIT_AUTHOR_EMAIL", author_email.as_str()),
+        ("GIT_COMMITTER_NAME", "Unapproved Committer"),
+        ("GIT_COMMITTER_EMAIL", committer_email.as_str()),
+    ];
+    let (code, _, stderr) = run_ctl_with_env(
+        &bypass.path,
+        &["privacy", "scan", "--staged"],
+        None,
+        &overrides,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Git author and committer identities require review"));
+
+    let ignored_target = TempRepo::new("privacy-exception-force-added-target");
+    fs::create_dir_all(ignored_target.path.join("src")).unwrap();
+    fs::write(ignored_target.path.join(".gitignore"), "src/ignored.txt\n").unwrap();
+    let ignored_line = format!("Endpoint {}.", ["10", "20", "30", "40"].join("."));
+    fs::write(
+        ignored_target.path.join("src").join("ignored.txt"),
+        format!("{ignored_line}\n"),
+    )
+    .unwrap();
+    write_privacy_exception(
+        &ignored_target,
+        "src/ignored.txt",
+        "private-network-address",
+        1,
+        &test_fingerprint(&ignored_line),
+        "Fixture for a force-added tracked target.",
+    );
+    run_git(
+        &ignored_target.path,
+        &["add", ".gitignore", ".github/harness.toml"],
+    );
+    run_git(&ignored_target.path, &["add", "-f", "src/ignored.txt"]);
+    let (code, stdout, stderr) =
+        run_ctl(&ignored_target.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(
+        code, 0,
+        "tracked force-added target must be scanned: {stderr}"
+    );
+    assert!(stdout.contains("suppressed 1 finding"));
+}
+
+#[test]
+fn staged_privacy_exception_entries_must_be_regular_and_unmerged_free() {
+    let unchanged_config = TempRepo::new("privacy-exception-unchanged-config");
+    fs::create_dir_all(unchanged_config.path.join("src")).unwrap();
+    let unchanged_target = unchanged_config.path.join("src").join("target.txt");
+    let unchanged_content = format!("Endpoint {}.\n", ["10", "20", "30", "40"].join("."));
+    fs::write(&unchanged_target, &unchanged_content).unwrap();
+    write_privacy_exception(
+        &unchanged_config,
+        "src/target.txt",
+        "private-network-address",
+        1,
+        &test_fingerprint(unchanged_content.trim_end()),
+        "Fixture for ordinary staged target validation.",
+    );
+    run_git(
+        &unchanged_config.path,
+        &["add", "src/target.txt", ".github/harness.toml"],
+    );
+    run_git(
+        &unchanged_config.path,
+        &["commit", "-m", "Add indexed privacy target"],
+    );
+    let unchanged_oid = git_blob_oid(
+        &unchanged_config.path,
+        &fs::read(&unchanged_target).expect("read unchanged target"),
+    );
+    run_git(
+        &unchanged_config.path,
+        &[
+            "update-index",
+            "--cacheinfo",
+            &format!("120000,{unchanged_oid},src/target.txt"),
+        ],
+    );
+    let (code, _, stderr) = run_ctl(
+        &unchanged_config.path,
+        &["privacy", "scan", "--staged"],
+        None,
+    );
+    assert_eq!(code, 2);
+    assert!(stderr.contains("target index entry must be a regular file"));
+
+    let target_symlink = TempRepo::new("privacy-exception-symlink-target");
+    fs::create_dir_all(target_symlink.path.join("src")).unwrap();
+    let target = target_symlink.path.join("src").join("linked.txt");
+    fs::write(&target, "Safe target.\n").unwrap();
+    write_privacy_exception(
+        &target_symlink,
+        "src/linked.txt",
+        "private-network-address",
+        1,
+        &"0".repeat(64),
+        "Fixture for index mode validation.",
+    );
+    run_git(
+        &target_symlink.path,
+        &["add", "src/linked.txt", ".github/harness.toml"],
+    );
+    let target_oid = git_blob_oid(
+        &target_symlink.path,
+        &fs::read(&target).expect("read target"),
+    );
+    run_git(
+        &target_symlink.path,
+        &[
+            "update-index",
+            "--cacheinfo",
+            &format!("120000,{target_oid},src/linked.txt"),
+        ],
+    );
+    let (code, _, stderr) = run_ctl(&target_symlink.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("target index entry must be a regular file"));
+
+    let config_symlink = TempRepo::new("privacy-exception-symlink-config");
+    fs::create_dir_all(config_symlink.path.join(".github")).unwrap();
+    fs::write(
+        config_symlink.path.join(".github").join("harness.toml"),
+        "[privacy]\n",
+    )
+    .unwrap();
+    run_git(&config_symlink.path, &["add", ".github/harness.toml"]);
+    let config_oid = git_blob_oid(&config_symlink.path, b"[privacy]\n");
+    run_git(
+        &config_symlink.path,
+        &[
+            "update-index",
+            "--cacheinfo",
+            &format!("120000,{config_oid},.github/harness.toml"),
+        ],
+    );
+    let (code, _, stderr) = run_ctl(&config_symlink.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("privacy configuration index entry must be a regular file"));
+
+    let conflicted = TempRepo::new("privacy-exception-unmerged-config");
+    fs::create_dir_all(conflicted.path.join(".github")).unwrap();
+    let base_oid = git_blob_oid(&conflicted.path, b"[privacy]\n");
+    let changed_oid = git_blob_oid(&conflicted.path, b"[privacy]\n# changed\n");
+    let index_info = format!(
+        "100644 {base_oid} 1\t.github/harness.toml\n100644 {changed_oid} 2\t.github/harness.toml\n"
+    );
+    run_git_with_input(
+        &conflicted.path,
+        &["update-index", "--index-info"],
+        index_info.as_bytes(),
+    );
+    let (code, _, stderr) = run_ctl(&conflicted.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("unmerged"));
+
+    let descendant = TempRepo::new("privacy-exception-descendant-index-entry");
+    fs::create_dir_all(descendant.path.join("src").join("missing.txt")).unwrap();
+    fs::write(
+        descendant
+            .path
+            .join("src")
+            .join("missing.txt")
+            .join("child.txt"),
+        "Safe child.\n",
+    )
+    .unwrap();
+    write_privacy_exception(
+        &descendant,
+        "src/missing.txt",
+        "private-network-address",
+        1,
+        &"0".repeat(64),
+        "Fixture for exact index path matching.",
+    );
+    run_git(
+        &descendant.path,
+        &["add", "src/missing.txt/child.txt", ".github/harness.toml"],
+    );
+    let (code, _, stderr) = run_ctl(&descendant.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("target is absent from the index"));
+}
+
+#[test]
+fn ordinary_staged_privacy_scan_does_not_validate_unscanned_exception_targets() {
+    let repo = TempRepo::new("privacy-exception-staged-scope");
+    let address_line = format!("Endpoint {}.\n", ["10", "20", "30", "40"].join("."));
+    fs::write(repo.path.join("example.txt"), "Safe indexed content.\n").unwrap();
+    write_privacy_exception(
+        &repo,
+        "example.txt",
+        "private-network-address",
+        1,
+        &test_fingerprint(address_line.trim_end()),
+        "Fixture for staged scan scoping.",
+    );
+    run_git(&repo.path, &["add", "example.txt", ".github/harness.toml"]);
+    run_git(&repo.path, &["commit", "-m", "Add privacy configuration"]);
+
+    fs::write(repo.path.join("example.txt"), address_line).unwrap();
+    fs::write(repo.path.join("staged.txt"), "Only this file is staged.\n").unwrap();
+    run_git(&repo.path, &["add", "staged.txt"]);
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(
+        code, 0,
+        "unscanned target must not be stale-checked: {stderr}"
+    );
+
+    let unsupported = TempRepo::new("privacy-exception-unsupported-target");
+    let unsupported_path = unsupported.path.join("src").join("target.bin");
+    fs::create_dir_all(unsupported_path.parent().unwrap()).unwrap();
+    fs::write(&unsupported_path, b"initial indexed contents\n").unwrap();
+    write_privacy_exception(
+        &unsupported,
+        "src/target.bin",
+        "private-network-address",
+        1,
+        &"0".repeat(64),
+        "Fixture for configured target scanability.",
+    );
+    run_git(
+        &unsupported.path,
+        &["add", "src/target.bin", ".github/harness.toml"],
+    );
+    run_git(
+        &unsupported.path,
+        &["commit", "-m", "Add unsupported target"],
+    );
+    fs::write(&unsupported_path, b"updated indexed contents\n").unwrap();
+    run_git(&unsupported.path, &["add", "src/target.bin"]);
+    let (code, _, stderr) = run_ctl(&unsupported.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("privacy exception target is not scannable text"));
+}
+
+#[test]
+fn privacy_annotations_suppress_only_content_inside_regions() {
+    let repo = TempRepo::new("privacy-regions");
+    let file = repo.path.join("examples.txt");
+    let env_line = [".", "env", " sec", "ret example"].concat();
+    let array_line = ["$items = @('", "com", "mit", "')"].concat();
+    let address = ["10", "20", "30", "40"].join(".");
+    let text = format!(
+        "{address}\n# privacy-scan: ignore-start -- synthetic examples\n{env_line}\n{array_line}\n{address}\n# privacy-scan: ignore-end\n{address}\n"
+    );
+    fs::write(&file, text).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("examples.txt:1: private-network address"));
+    assert!(stderr.contains("examples.txt:7: private-network address"));
+    assert!(!stderr.contains("examples.txt:3:"));
+    assert!(!stderr.contains("examples.txt:4:"));
+    assert!(!stderr.contains("examples.txt:5:"));
+
+    fs::write(&file, format!("{env_line}\n{array_line}\n")).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("examples.txt:1:"));
+    assert!(stderr.contains("examples.txt:2: possible commit author or private email"));
+
+    fs::write(
+        &file,
+        format!("<!-- privacy-scan: ignore-start -- synthetic example -->\n{env_line}\n<!-- privacy-scan: ignore-end -->\n"),
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+
+    for (start, end) in [
+        (
+            "privacy-scan: ignore-start -- fixture",
+            "privacy-scan: ignore-end",
+        ),
+        (
+            "# privacy-scan: ignore-start -- fixture",
+            "# privacy-scan: ignore-end",
+        ),
+        (
+            "// privacy-scan: ignore-start -- fixture",
+            "// privacy-scan: ignore-end",
+        ),
+        (
+            "-- privacy-scan: ignore-start -- fixture",
+            "-- privacy-scan: ignore-end",
+        ),
+        (
+            "; privacy-scan: ignore-start -- fixture",
+            "; privacy-scan: ignore-end",
+        ),
+        (
+            "/* privacy-scan: ignore-start -- fixture */",
+            "/* privacy-scan: ignore-end */",
+        ),
+    ] {
+        fs::write(&file, format!("{start}\n{address}\n{end}\n")).unwrap();
+        let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+        assert_eq!(code, 0, "marker: {start}, stderr: {stderr}");
+    }
+}
+
+#[test]
+fn privacy_annotations_fail_closed_for_invalid_regions() {
+    let repo = TempRepo::new("privacy-invalid-annotations");
+    let file = repo.path.join("examples.txt");
+    let address = ["10", "20", "30", "40"].join(".");
+    let invalid_annotations = [
+        "privacy-scan: ignore-start -- \n",
+        "privacy-scan: ignore-start -- example\n",
+        "privacy-scan: ignore-end\n",
+        "privacy-scan: ignore-start -- outer\nprivacy-scan: ignore-start -- inner\nprivacy-scan: ignore-end\n",
+        "privacy-scan: ignore-start -- example\nprivacy-scan: ignore-end extra\n",
+        "privacy-scan: ignore-start -- outer\nprivacy-scan: ignore-unknown\nprivacy-scan: ignore-end\n",
+        "<!-- privacy-scan: ignore-start -- example\n",
+        "privacy-scan: ignore-unknown\n",
+    ];
+    for annotation in invalid_annotations {
+        let text = format!(
+            "privacy-scan: ignore-start -- valid example\n{address}\nprivacy-scan: ignore-end\n{annotation}"
+        );
+        fs::write(&file, text).unwrap();
+        let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+        assert_eq!(code, 1, "annotation: {annotation:?}");
+        assert!(stderr.contains("examples.txt:2: private-network address"));
+        assert!(stderr.contains("annotation"), "stderr: {stderr}");
+    }
+
+    let text =
+        format!("# privacy-scan: ignore-start -- {address}\nsafe\n# privacy-scan: ignore-end\n");
+    fs::write(&file, text).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("examples.txt:1: private-network address"));
+}
+
+#[test]
+fn privacy_annotations_use_scanned_blob_and_cannot_exempt_environment_files() {
+    let repo = TempRepo::new("privacy-region-index");
+    let file = repo.path.join("example.txt");
+    let address = ["10", "20", "30", "40"].join(".");
+    let annotated = format!(
+        "// privacy-scan: ignore-start -- test fixture\n{address}\n// privacy-scan: ignore-end\n"
+    );
+    fs::write(&file, &annotated).unwrap();
+    run_git(&repo.path, &["add", "example.txt"]);
+    fs::write(&file, &address).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 0, "staged annotation must apply: {stderr}");
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("example.txt:1: private-network address"));
+
+    run_git(&repo.path, &["add", "example.txt"]);
+    fs::write(&file, &annotated).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("example.txt:1: private-network address"));
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "worktree annotation must apply: {stderr}");
+
+    let env_name = [".", "env"].concat();
+    fs::write(repo.path.join(&env_name), annotated).unwrap();
+    run_git(&repo.path, &["add", "-f", &env_name]);
+    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("environment file must not be committed"));
+
+    let overridden_identity = [
+        ("GIT_AUTHOR_NAME", "Another Author"),
+        ("GIT_AUTHOR_EMAIL", "author@example.invalid"),
+    ];
+    let (code, _, stderr) = run_ctl_with_env(
+        &repo.path,
+        &["privacy", "scan", "--staged"],
+        None,
+        &overridden_identity,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Git author and committer identities require review"));
+}
+
+#[test]
 fn privacy_scan_trusts_repository_local_identity() {
     let repo = TempRepo::new("privacy-local-identity");
     run_git(&repo.path, &["config", "user.name", "Repository Author"]);
@@ -576,11 +1309,12 @@ fn privacy_scan_trusts_repository_local_identity() {
     fs::write(repo.path.join("README.md"), "Safe staged content.\n").unwrap();
     run_git(&repo.path, &["add", "README.md"]);
 
-    let (code, _, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan", "--staged"], None);
     assert_eq!(
         code, 0,
         "matching repository-local identity should not require approval: {stderr}"
     );
+    assert_eq!(stdout, "Privacy pre-publish scan: no findings.\n");
 }
 
 #[test]

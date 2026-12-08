@@ -140,6 +140,72 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | `privacy scan` | Heuristically checks tracked and non-ignored working-tree files, or staged Git blobs with `--staged`, for selected patterns such as `.env` files/references, local paths, private IPv4 addresses, and staged Git identities. It is not exhaustive credential detection or a substitute for review. Scan failures are reported explicitly. |
 | `lesson list` / `add` | Appends structured root-cause and regression-check entries to `docs/lessons.md`. |
 
+#### Privacy Scan Suppression Markers
+
+Use paired standalone marker lines to suppress content findings in a narrowly scoped region. A start marker has the form `privacy-scan: ignore-start -- <reason>`; `<reason>` must contain at least one non-whitespace character. The end marker is `privacy-scan: ignore-end`. A marker must occupy the entire plain or comment line; supported comment wrappers are `#`, `//`, `--`, `;`, `<!-- -->`, and `/* */` (for example, `<!-- privacy-scan: ignore-start -- generated fixture -->`).
+
+Use a comment syntax valid for the file format. Formats without comments, such as JSON, cannot use comment markers without becoming invalid.
+
+<!-- privacy-scan: ignore-start -- Explanation of scanner heuristics, not credentials -->
+The marker lines themselves are excluded from the suppressed region and are still scanned. All content findings inside a valid pair are suppressed, including `.env` and secret heuristics. This does not suppress file-level `.env` rejection or Git identity findings. Malformed or unknown marker directives, nested pairs, unmatched end markers, and unclosed start markers produce an explicit finding and disable marker-based suppression in that file; fingerprint exceptions remain independently applicable. Worktree and staged content use their normal scan mode; suppression does not change which content that mode scans.
+<!-- privacy-scan: ignore-end -->
+
+Suppression makes real sensitive data inside the region invisible to content checks. Keep each region as small as possible, and review both its reason and contents.
+
+**PowerShell example:** a Git argument array contains `@` and the command name, so the heuristic may mistake the line for an author address. These arguments only display help:
+
+```powershell
+# privacy-scan: ignore-start -- Git help arguments, not an author email
+$gitArguments = @('commit', '--help')
+# privacy-scan: ignore-end
+& git @gitArguments
+```
+
+**Python example:** this test checks that a sample file does not contain the word `token`; it does not store a credential:
+
+```python
+from pathlib import Path
+
+def test_example_has_no_token() -> None:
+    # privacy-scan: ignore-start -- Test checks a sample file, not a credential
+    assert "token" not in Path(".env.example").read_text(encoding="utf-8")
+    # privacy-scan: ignore-end
+```
+
+Place the markers in the file itself around the false positive, each on a separate line. Everything outside the pair is scanned as before; to check commit contents, stage the changed file and run `agent-ctl privacy scan --staged`.
+
+#### Content exceptions in `.github/harness.toml`
+
+For a reviewed false positive that cannot be locally marked in the file, add a content-hash exception. Each `[[privacy.exceptions]]` entry identifies one repository-relative file, one supported rule, and one exact adjacent line window. This example matches the argument-array line in the PowerShell example above:
+
+```toml
+[[privacy.exceptions]]
+path = "scripts/help.ps1"
+rule = "possible-commit-author-or-private-email"
+line_count = 1
+sha256 = "38da7cc0509365ef2c29abca7a20dae80107d1787c4fed8b3a513179820948d8"
+reason = "Git help arguments, not an author email"
+```
+
+<!-- privacy-scan: ignore-start -- Rule and boundary documentation, not credentials -->
+The supported rule IDs are `secret-like-env-reference`, `local-absolute-user-path`, `private-network-address`, and `possible-commit-author-or-private-email`. `path` must be the exact repository-relative path; exceptions do not support regular expressions, path patterns, or global ignores. `line_count` must be from 1 through 100. The hash is SHA-256 of the exact UTF-8 bytes of the adjacent lines joined with LF, with no trailing LF. CRLF is normalized to LF; all other whitespace is preserved. The exception applies only when the matching window is unique. A stale hash or a window that matches more than once fails closed with a finding. Other rules still run on the fragment. File-level `.env` and Git identity checks are not suppressed.
+<!-- privacy-scan: ignore-end -->
+
+When the staged `.github/harness.toml` changes, exception targets are also checked from the Git index, even if a target file itself is unchanged. This ensures the staged configuration is checked against the content that would be committed.
+
+The scanner computes fragment hashes only for files with configured exceptions. With no exceptions, it performs no fragment hashing.
+
+The hash is not anonymization: short, predictable content can be guessed, and the fragment remains in the file. Never put secrets in an exception or its reason. Humans must review both the fragment and its reason before accepting an exception. To compute the sample hash without adding a final newline, concatenate the bytes and hash them directly:
+
+```python
+import hashlib
+
+# privacy-scan: ignore-start -- Git help arguments, not an author email
+fragment = b"$gitArguments = " + b"@(" + b"'commit', '--help')"
+# privacy-scan: ignore-end
+print(hashlib.sha256(fragment).hexdigest())
+```
+
 For a matching `approval_rules` entry, `approval_required_env` (default: `AGENT_APPROVED_LIVE_OPERATION`) grants approval only when its value is a case-insensitive substring of the command and is at least 8 characters long. The value `1` does not grant approval. Ask the user first, then set the variable to the approved command phrase.
 
 `--staged` inspects the index contents, not the working-tree copies. The scan accepts the effective author and committer identities without approval when both match repository-local `user.name` and `user.email`. If an environment override changes either identity, or no matching repository-local identity exists, the scan reports a privacy finding unless this single invocation includes `--approve-git-identities "Author: <exact name and email>; Committer: <exact name and email>"`. The value must exactly match both identities Git will use, including `GIT_AUTHOR_*` and `GIT_COMMITTER_*` overrides. This approval only acknowledges identity and does not suppress file-content findings.
