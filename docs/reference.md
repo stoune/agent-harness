@@ -35,7 +35,7 @@ flowchart LR
 | Tier | Location | Scope |
 |---|---|---|
 | **Tier 0 — User Profile** | Global IDE / agent user settings | Personal chat language and formatting preferences — **never copied** into repositories. |
-| **Tier 1 — `Core Pack`** | Every bootstrapped project | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{pre-commit,pre-push,post-merge}`, `/task` skill, single-table `docs/decisions.md`, sharded roadmap (`docs/roadmap.md` + `docs/tasks/<ID>.md`), and preflight gates (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
+| **Tier 1 — `Core Pack`** | Every bootstrapped project | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{commit-msg,pre-commit,pre-push,post-merge}`, `/task` skill, single-table `docs/decisions.md`, sharded roadmap (`docs/roadmap.md` + `docs/tasks/<ID>.md`), and preflight gates (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
 | **Tier 2 — `Capability Packs`** | Opt-in per repository stack | Scoped `.github/instructions/*.instructions.md` (`applyTo`), `verify-*` skills, module boundary checks, and stack-native linters. |
 
 ---
@@ -61,6 +61,7 @@ flowchart LR
 | `chat_language` | `str` (`inherit`) | Optional | Interactive agent chat language (`inherit`, `en`, `uk`, etc.). |
 | `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + untracked claims in `$GIT_COMMON_DIR/agent-claims.json`. |
 | `protected_branches` | `str` (`main, master`) | Default branches | Branches guarded by `preToolUse` against direct switches and force mutations. |
+| `include_copilot_coauthor` | `bool` (`false`) | None | Writes `guardrails.include_copilot_coauthor` to `.github/harness.toml`; the `commit-msg` hook removes the exact Copilot co-author trailer from new commits when disabled. |
 
 When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory; start it at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context. This does not add OpenCode hook or permission parity.
 
@@ -124,6 +125,7 @@ agent-ctl plan sync [--check] [--from-index]
 agent-ctl hook session-start
 agent-ctl hook pre-tool-use
 agent-ctl hook normalize-lf (--staged | --worktree)
+agent-ctl hook commit-msg <MESSAGE_FILE>
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
 agent-ctl lesson list
 agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
@@ -134,6 +136,7 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | `hook session-start` | Injects concise startup context: current branch, `linked_worktree`, active `[CLAIMED]` tasks, and ready task IDs. |
 | `hook pre-tool-use` | Parses tool JSON from `stdin` (**fail-closed** if `harness.toml` is malformed). Blocks name-based process kills (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), mutating `git stash` subcommands, unapproved `git push`/`fetch` (unless `AGENT_ALLOW_GIT_REMOTE=1`), direct `protected_branches` mutations, and custom `deny_rules` (including `terraform destroy` and `apply -auto-approve`). |
 | `hook normalize-lf` | Atomically converts `CRLF -> LF` on text files while skipping binaries, symlinks, and `.bat`/`.cmd` scripts. |
+| `hook commit-msg` | Removes only the exact Copilot co-author trailer from a new commit message when `guardrails.include_copilot_coauthor = false`; leaves it unchanged when `true`. Other trailers and existing commit history are untouched. |
 | `privacy scan` | Heuristically checks tracked and non-ignored working-tree files, or staged Git blobs with `--staged`, for selected patterns such as `.env` files/references, local paths, private IPv4 addresses, and staged Git identities. It is not exhaustive credential detection or a substitute for review. Scan failures are reported explicitly. |
 | `lesson list` / `add` | Appends structured root-cause and regression-check entries to `docs/lessons.md`. |
 

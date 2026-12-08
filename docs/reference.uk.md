@@ -35,7 +35,7 @@ flowchart LR
 | Рівень | Де живе | Що входить |
 |---|---|---|
 | **Рівень 0 — Профіль користувача** | Глобальні налаштування IDE / агента | Особиста мова спілкування та формат відповідей — **не копіюються** у репозиторії. |
-| **Рівень 1 — `Core Pack`** | Кожен підключений проєкт | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{pre-commit,pre-push,post-merge}`, скіл `/task`, таблиця `docs/decisions.md`, план `docs/roadmap.md` + `docs/tasks/<ID>.md` та скрипти швидких перевірок (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
+| **Рівень 1 — `Core Pack`** | Кожен підключений проєкт | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{commit-msg,pre-commit,pre-push,post-merge}`, скіл `/task`, таблиця `docs/decisions.md`, план `docs/roadmap.md` + `docs/tasks/<ID>.md` та скрипти швидких перевірок (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
 | **Рівень 2 — `Capability Packs`** | Вмикаються прапорцями під стек | Вузькі `.github/instructions/*.instructions.md` (`applyTo`), скіли `verify-*`, тести меж модулів та лінтери конкретного стеку. |
 
 ---
@@ -61,6 +61,7 @@ flowchart LR
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні блокування у `$GIT_COMMON_DIR/agent-claims.json`. |
 | `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
+| `include_copilot_coauthor` | `bool` (`false`) | Немає | Записує `guardrails.include_copilot_coauthor` у `.github/harness.toml`; коли налаштування вимкнене, hook `commit-msg` видаляє точний trailer Copilot з нових комітів. |
 
 Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode; запускайте його з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті. Це не додає сумісності hooks або permissions OpenCode.
 
@@ -124,6 +125,7 @@ agent-ctl plan sync [--check] [--from-index]
 agent-ctl hook session-start
 agent-ctl hook pre-tool-use
 agent-ctl hook normalize-lf (--staged | --worktree)
+agent-ctl hook commit-msg <MESSAGE_FILE>
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
 agent-ctl lesson list
 agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
@@ -134,6 +136,7 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | `hook session-start` | Подає агенту стислий контекст на старті: поточна гілка, `linked_worktree`, активні `[CLAIMED]` та готові задачі. |
 | `hook pre-tool-use` | Читає JSON виклику термінала зі `stdin` (працює `fail-closed` при пошкодженому `harness.toml`). Блокує: іменні вбивства процесів (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), мутації `git stash`, несанкціоновані `git push`/`fetch` (без `AGENT_ALLOW_GIT_REMOTE=1`), прямі дії над `protected_branches` та патерни з `deny_rules` (зокрема `terraform destroy` і `apply -auto-approve`). |
 | `hook normalize-lf` | Атомарно конвертує `CRLF -> LF` у текстових файлах, не чіпаючи бінарники, симлінки та `.bat`/`.cmd` скрипти. |
+| `hook commit-msg` | Коли `guardrails.include_copilot_coauthor = false`, видаляє з нового повідомлення коміту лише точний trailer Copilot; при `true` не змінює повідомлення. Інші trailers та наявна історія комітів залишаються без змін. |
 | `privacy scan` | Евристично перевіряє відстежувані та неігноровані файли робочого дерева або Git-об’єкти індексу з `--staged` на вибрані шаблони, як-от файли/згадки `.env`, локальні шляхи, приватні IPv4-адреси та staged Git-ідентичності. Це не вичерпний пошук секретів і не заміна перевірки коду. Про помилки сканування повідомляється явно. |
 | `lesson list` / `add` | Веде структурований список нетривіальних помилок і регресійних перевірок у `docs/lessons.md`. |
 

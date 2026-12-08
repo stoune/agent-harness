@@ -10,6 +10,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
+const COPILOT_COAUTHOR_TRAILER: &str =
+    "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>";
+
 const BINARY_OR_CRLF_SKIP_EXTS: &[&str] = &[
     "bat", "cmd", "png", "ico", "jpg", "jpeg", "webp", "gif", "bmp", "rgba", "ttf", "otf", "woff",
     "woff2", "pdf", "docx", "odt", "xlsx", "pptx", "zip", "tar", "gz", "7z", "rar", "bundle",
@@ -123,6 +126,58 @@ pub fn cmd_session_start(repo_root: &Path) -> i32 {
         println!("{json}");
     }
     0
+}
+
+pub fn cmd_commit_msg(repo_root: &Path, message_path: &Path) -> i32 {
+    let config = match HarnessConfig::load(repo_root) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("ERROR: invalid .github/harness.toml configuration: {err}");
+            return 1;
+        }
+    };
+    if hooks_skipped(&config) || config.guardrails.include_copilot_coauthor {
+        return 0;
+    }
+
+    let message_path = if message_path.is_absolute() {
+        message_path.to_path_buf()
+    } else {
+        repo_root.join(message_path)
+    };
+    let message = match fs::read(&message_path) {
+        Ok(message) => message,
+        Err(err) => {
+            eprintln!(
+                "ERROR: failed to read commit message {}: {err}",
+                message_path.display()
+            );
+            return 1;
+        }
+    };
+    let filtered = strip_copilot_coauthor_trailer(&message);
+    if filtered != message {
+        if let Err(err) = fs::write(&message_path, &filtered) {
+            eprintln!(
+                "ERROR: failed to update commit message {}: {err}",
+                message_path.display()
+            );
+            return 1;
+        }
+    }
+    0
+}
+
+fn strip_copilot_coauthor_trailer(message: &[u8]) -> Vec<u8> {
+    let mut filtered = Vec::with_capacity(message.len());
+    for line in message.split_inclusive(|byte| *byte == b'\n') {
+        let line_content = line.strip_suffix(b"\n").unwrap_or(line);
+        let line_content = line_content.strip_suffix(b"\r").unwrap_or(line_content);
+        if line_content != COPILOT_COAUTHOR_TRAILER.as_bytes() {
+            filtered.extend_from_slice(line);
+        }
+    }
+    filtered
 }
 
 pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
@@ -850,6 +905,7 @@ fn is_regular_non_symlink(path: &Path) -> bool {
 fn ensure_unix_hook_exec_bits(repo_root: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let rels = [
+        ".githooks/commit-msg",
         ".githooks/pre-commit",
         ".githooks/pre-push",
         ".githooks/post-merge",
@@ -1040,5 +1096,73 @@ mod tests {
         assert!(check_shell_command("git checkout -B main", &cfg, false).is_some());
         assert!(check_shell_command("git switch -C master", &cfg, false).is_some());
         assert!(check_shell_command("sudo /usr/bin/terraform destroy", &cfg, false).is_some());
+    }
+
+    #[test]
+    fn strips_only_the_exact_copilot_trailer_and_preserves_line_endings() {
+        let message = format!(
+            "subject\r\n\r\n{COPILOT_COAUTHOR_TRAILER}\r\nCo-authored-by: Other Person <other@example.invalid>\r\n"
+        )
+        .into_bytes();
+        let expected = b"subject\r\n\r\nCo-authored-by: Other Person <other@example.invalid>\r\n";
+
+        assert_eq!(strip_copilot_coauthor_trailer(&message), expected);
+    }
+
+    #[test]
+    fn leaves_messages_without_the_copilot_trailer_unchanged() {
+        let message = b"subject\n\nCo-authored-by: Other Person <other@example.invalid>\n";
+
+        assert_eq!(strip_copilot_coauthor_trailer(message), message);
+    }
+
+    #[test]
+    fn leaves_non_exact_copilot_lines_unchanged() {
+        let message = format!("subject\n\n {COPILOT_COAUTHOR_TRAILER}\n").into_bytes();
+
+        assert_eq!(strip_copilot_coauthor_trailer(&message), message);
+    }
+
+    #[test]
+    fn commit_msg_hook_obeys_the_repository_setting() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_TEMP_ID: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "agent-ctl-commit-msg-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let github = root.join(".github");
+        fs::create_dir_all(&github).unwrap();
+        let config_path = github.join("harness.toml");
+        let message_path = root.join("COMMIT_EDITMSG");
+        let original = format!("subject\n\n{COPILOT_COAUTHOR_TRAILER}\n").into_bytes();
+
+        fs::write(
+            &config_path,
+            "[guardrails]\ninclude_copilot_coauthor = false\n",
+        )
+        .unwrap();
+        fs::write(&message_path, &original).unwrap();
+        assert_eq!(cmd_commit_msg(&root, Path::new("COMMIT_EDITMSG")), 0);
+        assert_eq!(fs::read(&message_path).unwrap(), b"subject\n\n");
+
+        let non_utf8_message =
+            b"subject \xe9\n\nCo-authored-by: Other Person <other@example.invalid>\n";
+        fs::write(&message_path, non_utf8_message).unwrap();
+        assert_eq!(cmd_commit_msg(&root, Path::new("COMMIT_EDITMSG")), 0);
+        assert_eq!(fs::read(&message_path).unwrap(), non_utf8_message);
+
+        fs::write(
+            &config_path,
+            "[guardrails]\ninclude_copilot_coauthor = true\n",
+        )
+        .unwrap();
+        fs::write(&message_path, &original).unwrap();
+        assert_eq!(cmd_commit_msg(&root, Path::new("COMMIT_EDITMSG")), 0);
+        assert_eq!(fs::read(&message_path).unwrap(), original);
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

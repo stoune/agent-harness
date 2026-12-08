@@ -183,6 +183,7 @@ git -C "$PROF_A" config user.email "e2e@example.invalid"
     -d chat_language=uk \
     -d docs_language=uk \
     -d use_sharded_roadmap=true \
+    -d include_copilot_coauthor=true \
     -d stack_kotlin=android \
     -d kotlin_base_package=com.acme.wallet \
     -d stack_rust=false \
@@ -195,6 +196,7 @@ git -C "$PROF_A" config user.email "e2e@example.invalid"
 
 [ -f "$PROF_A/.github/instructions/documentation.instructions.md" ] || fail "missing documentation.instructions.md"
 [ -f "$PROF_A/.github/instructions/kotlin.instructions.md" ] || fail "missing kotlin.instructions.md"
+[ -f "$PROF_A/.githooks/commit-msg" ] || fail "missing commit-msg hook"
 [ -f "$PROF_A/CLAUDE.md" ] || fail "missing CLAUDE.md for all agent targets"
 [ -f "$PROF_A/.claude/settings.json" ] || fail "missing Claude Code settings"
 [ -f "$PROF_A/.agent/rules/harness.md" ] || fail "missing Antigravity harness rule"
@@ -204,7 +206,11 @@ grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_A/.
 [ ! -e "$PROF_A/.github/skills/learn-init" ] || fail "standard mode unexpectedly generated learning skills"
 [ ! -e "$PROF_A/docs/learning" ] || fail "standard mode unexpectedly generated learning curricula"
 grep -q 'Planning Workflow (`standard` Mode)' "$PROF_A/AGENTS.md" || fail "standard workflow changed unexpectedly"
+grep -Fq 'include_copilot_coauthor' "$PROF_A/AGENTS.md" || fail "Profile A should document the co-author setting"
+grep -Fq 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' "$PROF_A/AGENTS.md" || fail "Profile A should specify the exact co-author trailer"
+grep -Fq 'If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer' "$PROF_A/AGENTS.md" || fail "Profile A should document commit-msg enforcement when disabled"
 grep -Fq 'Use worktree-relative shell paths' "$PROF_A/AGENTS.md" || fail "generated instructions omit worktree-relative command paths"
+grep -Fq 'include_copilot_coauthor = true' "$PROF_A/.github/harness.toml" || fail "Profile A should render the enabled co-author setting"
 grep -Fq 'Never change paths to bypass an approval or access restriction' "$PROF_A/AGENTS.md" || fail "generated instructions omit permission boundaries"
 if grep -q 'Learning Workflow' "$PROF_A/AGENTS.md"; then fail "standard workflow contains tutor instructions"; fi
 grep -q '^@AGENTS.md$' "$PROF_A/CLAUDE.md" || fail "CLAUDE.md must import AGENTS.md"
@@ -215,10 +221,11 @@ grep -q '^trigger: always_on$' "$PROF_A/.agent/rules/harness.md" || fail "Antigr
 [ ! -e "$PROF_A/deny.toml" ] || fail "unexpected deny.toml in Kotlin repo"
 
 # Simulate cloned/generated non-executable hooks (0644) and verify session-start + fast-gates.sh auto-heal +x!
-chmod 0644 "$PROF_A/.githooks/pre-commit" "$PROF_A/.githooks/pre-push" "$PROF_A/.githooks/post-merge" "$PROF_A/scripts/fast-gates.sh"
+chmod 0644 "$PROF_A/.githooks/commit-msg" "$PROF_A/.githooks/pre-commit" "$PROF_A/.githooks/pre-push" "$PROF_A/.githooks/post-merge" "$PROF_A/scripts/fast-gates.sh"
 SESSION_JSON="$(cd "$PROF_A" && agent-ctl hook session-start)"
 echo "$SESSION_JSON" | grep -q '"additionalContext"' || fail "session-start did not emit additionalContext JSON"
 [ -x "$PROF_A/.githooks/pre-commit" ] || fail "agent-ctl session-start did not auto-heal +x on .githooks/pre-commit"
+[ -x "$PROF_A/.githooks/commit-msg" ] || fail "agent-ctl session-start did not auto-heal +x on .githooks/commit-msg"
 [ -x "$PROF_A/.githooks/pre-push" ] || fail "agent-ctl session-start did not auto-heal +x on .githooks/pre-push"
 [ -x "$PROF_A/scripts/fast-gates.sh" ] || fail "agent-ctl session-start did not auto-heal +x on scripts/fast-gates.sh"
 
@@ -241,12 +248,35 @@ grep -q "data:image/png;base64," "$TMP_ROOT/bench.html" || fail "POSIX UI bench 
 
 # Verify pre-commit hook normalizes CRLF -> LF and syncs roadmap on `git commit`.
 printf -- '---\r\nid: T-002\r\ntitle: Compose Card\r\npriority: P0\r\nstatus: in_progress\r\ndepends_on: [T-001]\r\nupdated: 2026-11-28\r\nsummary: Test POSIX pre-commit\r\n---\r\n' > "$PROF_A/docs/tasks/T-002.md"
+AT_SIGN="$(printf '\100')"
+COPILOT_TRAILER="Co-authored-by: Copilot <223556219+Copilot${AT_SIGN}users.noreply.github.com>"
+OTHER_TRAILER="Co-authored-by: Other Person <other${AT_SIGN}example.invalid>"
 git -C "$PROF_A" add .
-git -C "$PROF_A" commit -q -m "feat: add T-002"
+git -C "$PROF_A" commit -q -m "feat: add T-002" -m "$COPILOT_TRAILER"
+ENABLED_COMMIT_MSG="$(git -C "$PROF_A" log -1 --format=%B)"
+printf '%s\n' "$ENABLED_COMMIT_MSG" | grep -Fq "$COPILOT_TRAILER" || fail "commit-msg hook removed the Copilot trailer when enabled"
 grep -q '\[`T-002`\](./tasks/T-002.md)' "$PROF_A/docs/roadmap.md" || fail "POSIX pre-commit did not sync T-002"
 if LC_ALL=C grep -q "$(printf '\r')" "$PROF_A/docs/tasks/T-002.md"; then
   fail "POSIX pre-commit left CR bytes in T-002.md"
 fi
+
+awk '
+  $0 == "include_copilot_coauthor = true" { print "include_copilot_coauthor = false"; found = 1; next }
+  { print }
+  END { if (!found) exit 1 }
+' "$PROF_A/.github/harness.toml" > "$TMP_ROOT/harness.toml" || fail "could not disable the co-author setting for the hook test"
+mv "$TMP_ROOT/harness.toml" "$PROF_A/.github/harness.toml"
+printf 'commit-msg hook test\n' > "$PROF_A/docs/commit-msg-hook-test.txt"
+git -C "$PROF_A" add .github/harness.toml docs/commit-msg-hook-test.txt
+git -C "$PROF_A" commit -q \
+  -m "test: strip disabled Copilot trailer" \
+  -m "$COPILOT_TRAILER" \
+  -m "$OTHER_TRAILER"
+DISABLED_COMMIT_MSG="$(git -C "$PROF_A" log -1 --format=%B)"
+if printf '%s\n' "$DISABLED_COMMIT_MSG" | grep -Fq "$COPILOT_TRAILER"; then
+  fail "commit-msg hook kept the Copilot trailer when disabled"
+fi
+printf '%s\n' "$DISABLED_COMMIT_MSG" | grep -Fq "$OTHER_TRAILER" || fail "commit-msg hook removed a different co-author trailer"
 
 # Verify pre-push allows only the configured local and remote branch refs.
 PUSH_REMOTE="$TMP_ROOT/push-allowlist.git"
@@ -286,6 +316,8 @@ git -C "$PROF_B" config user.email "e2e@example.invalid"
     "$TPL_REPO" .
 )
 
+grep -Fq 'include_copilot_coauthor = false' "$PROF_B/.github/harness.toml" || fail "Profile B should default the co-author setting to disabled"
+[ -f "$PROF_B/.githooks/commit-msg" ] || fail "Profile B missing commit-msg hook"
 [ ! -e "$PROF_B/CLAUDE.md" ] || fail "unexpected CLAUDE.md for default agent target"
 [ ! -e "$PROF_B/.claude/settings.json" ] || fail "unexpected Claude settings for default agent target"
 [ ! -e "$PROF_B/.agent/rules/harness.md" ] || fail "unexpected Antigravity rule for default agent target"

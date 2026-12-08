@@ -41,6 +41,7 @@ pub struct PlanEntryConfig {
 #[serde(default)]
 pub struct GuardrailsConfig {
     pub protected_branches: Vec<String>,
+    pub include_copilot_coauthor: bool,
     pub allow_git_remote: bool,
     pub allow_git_remote_env: String,
     pub skip_hooks_env: String,
@@ -55,6 +56,7 @@ impl Default for GuardrailsConfig {
     fn default() -> Self {
         Self {
             protected_branches: vec!["main".to_string(), "master".to_string()],
+            include_copilot_coauthor: false,
             allow_git_remote: false,
             allow_git_remote_env: "AGENT_ALLOW_GIT_REMOTE".to_string(),
             skip_hooks_env: "AGENT_SKIP_HOOKS".to_string(),

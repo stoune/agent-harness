@@ -17,4 +17,5 @@
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
 | [`T-009`](./tasks/T-009.md) | `P1` | `done` (2026-12-07) | — | **Generalize documentation language guidance** — Generalize the machine-facing scope and examples in the generated two-layer documentation rules. |
 | [`T-010`](./tasks/T-010.md) | `P1` | `done` (2026-12-07) | — | **Respect repository-local Git identities** — Do not treat effective Git identities as a privacy finding when they match repository-local user.name and user.email. |
+| [`T-012`](./tasks/T-012.md) | `P1` | `done` (2026-12-08) | — | **Configure Copilot co-author policy** — Let each generated repository control Copilot co-author trailers for future agent commits. |
 <!-- END GENERATED TASKS -->

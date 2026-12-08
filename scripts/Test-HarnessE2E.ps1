@@ -72,6 +72,7 @@ try {
         -d chat_language=uk `
         -d docs_language=uk `
         -d use_sharded_roadmap=true `
+        -d include_copilot_coauthor=true `
         -d stack_kotlin=android `
         -d kotlin_base_package=com.acme.wallet `
         -d stack_rust=false `
@@ -92,6 +93,7 @@ try {
         '.agent\rules\harness.md',
         '.github\harness.toml',
         '.github\hooks\guardrails.json',
+        '.githooks\commit-msg',
         '.github\instructions\documentation.instructions.md',
         '.github\instructions\kotlin.instructions.md',
         '.github\skills\verify-kotlin\SKILL.md',
@@ -112,7 +114,12 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\learning'))) 'Profile A standard mode must not generate learning curricula'
     $standardAgents = Get-Content -Raw (Join-Path $ProfileADir 'AGENTS.md')
     Assert-True ($standardAgents.Contains('Planning Workflow (`standard` Mode)')) 'Profile A standard workflow changed unexpectedly'
+    Assert-True ($standardAgents.Contains('include_copilot_coauthor')) 'Profile A should document the co-author setting'
+    Assert-True ($standardAgents.Contains('Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>')) 'Profile A should specify the exact co-author trailer'
+    Assert-True ($standardAgents.Contains('If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer')) 'Profile A should document commit-msg enforcement when disabled'
     Assert-True ($standardAgents.Contains('Use worktree-relative shell paths')) 'Generated instructions omit worktree-relative command paths'
+    $profileAHarness = Get-Content -Raw (Join-Path $ProfileADir '.github\harness.toml')
+    Assert-True ($profileAHarness.Contains('include_copilot_coauthor = true')) 'Profile A should render the enabled co-author setting'
     Assert-True ($standardAgents.Contains('Never change paths to bypass an approval or access restriction')) 'Generated instructions omit permission boundaries'
     Assert-True (-not $standardAgents.Contains('Learning Workflow')) 'Profile A standard workflow contains tutor instructions'
     Assert-True ((Get-Content -Raw (Join-Path $ProfileADir 'CLAUDE.md')).Trim() -eq '@AGENTS.md') 'CLAUDE.md must import AGENTS.md'
@@ -145,7 +152,7 @@ try {
     Assert-True ($null -eq $pyOrRs) 'Profile A must not contain any .py or .rs files'
 
     $forbiddenTermsA = @('pyproject.toml', 'ruff', 'mypy', 'ty check', 'python_type_checker', '.venv', 'tach', 'Cargo.toml', 'cargo ', 'clippy', 'deny.toml', 'terraform', 'biome')
-    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig', '.copier-answers.yml')) {
+    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\commit-msg', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig', '.copier-answers.yml')) {
         $txt = Get-Content -Raw -Path (Join-Path $ProfileADir $checkRel)
         foreach ($term in $forbiddenTermsA) {
             Assert-True (-not $txt.Contains($term)) "Profile A file '$checkRel' leaked unrelated stack term '$term'"
@@ -182,11 +189,29 @@ try {
     $crlfCard = "---`r`nid: T-002`r`ntitle: Compose Home Screen`r`npriority: P0`r`nstatus: in_progress`r`ndepends_on: [T-001]`r`nupdated: 2026-11-28`r`nsummary: Implement stateless Compose screen`r`n---`r`n"
     [System.IO.File]::WriteAllText($task2Path, $crlfCard, [System.Text.UTF8Encoding]::new($false))
     Invoke-CheckedGit $ProfileADir @('add', '.')
-    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002')
+    $atSign = [char]64
+    $copilotTrailer = 'Co-authored-by: Copilot <223556219+Copilot' + $atSign + 'users.noreply.github.com>'
+    $otherTrailer = 'Co-authored-by: Other Person <other' + $atSign + 'example.invalid>'
+    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002', '-m', $copilotTrailer)
+    $enabledCommitMessage = (Invoke-CheckedGit $ProfileADir @('log', '-1', '--format=%B')) -join "`n"
+    Assert-True ($enabledCommitMessage.Contains($copilotTrailer)) 'commit-msg hook removed the Copilot trailer when enabled'
     $roadmapAfterCommit = Get-Content -Raw (Join-Path $ProfileADir 'docs\roadmap.md')
     Assert-True ($roadmapAfterCommit.Contains('[`T-002`](./tasks/T-002.md)')) 'pre-commit hook did not sync T-002 into docs/roadmap.md'
     $t2Bytes = [System.IO.File]::ReadAllBytes($task2Path)
     Assert-True (-not ($t2Bytes -contains 13)) 'pre-commit hook did not normalize CRLF -> LF on T-002.md'
+
+    $harnessConfigPath = Join-Path $ProfileADir '.github\harness.toml'
+    $harnessConfig = [System.IO.File]::ReadAllText($harnessConfigPath)
+    $disabledHarnessConfig = $harnessConfig.Replace('include_copilot_coauthor = true', 'include_copilot_coauthor = false')
+    Assert-True ($disabledHarnessConfig -ne $harnessConfig) 'Profile A co-author setting was not found for the disabled-hook test'
+    [System.IO.File]::WriteAllText($harnessConfigPath, $disabledHarnessConfig, [System.Text.UTF8Encoding]::new($false))
+    $commitMsgTestPath = Join-Path $ProfileADir 'docs\commit-msg-hook-test.txt'
+    [System.IO.File]::WriteAllText($commitMsgTestPath, "commit-msg hook test`n", [System.Text.UTF8Encoding]::new($false))
+    Invoke-CheckedGit $ProfileADir ('add', '.github\harness.toml', 'docs\commit-msg-hook-test.txt')
+    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'test: strip disabled Copilot trailer', '-m', $copilotTrailer, '-m', $otherTrailer)
+    $disabledCommitMessage = (Invoke-CheckedGit $ProfileADir @('log', '-1', '--format=%B')) -join "`n"
+    Assert-True (-not $disabledCommitMessage.Contains($copilotTrailer)) 'commit-msg hook kept the Copilot trailer when disabled'
+    Assert-True ($disabledCommitMessage.Contains($otherTrailer)) 'commit-msg hook removed a different co-author trailer'
 
     # Verify pre-push allows only the configured local and remote branch refs.
     $PushRemoteDir = Join-Path $TempRoot 'push-allowlist.git'
@@ -227,6 +252,9 @@ try {
         $TemplateRepo $ProfileBDir
     if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for Profile B' }
 
+    $profileBHarness = Get-Content -Raw (Join-Path $ProfileBDir '.github\harness.toml')
+    Assert-True ($profileBHarness.Contains('include_copilot_coauthor = false')) 'Profile B should default the co-author setting to disabled'
+    Assert-True (Test-Path (Join-Path $ProfileBDir '.githooks\commit-msg')) 'Profile B missing commit-msg hook'
     Assert-True (Test-Path (Join-Path $ProfileBDir 'deny.toml')) 'Profile B missing deny.toml'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.github\instructions\rust.instructions.md')) 'Profile B missing rust.instructions.md'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.github\instructions\iac.instructions.md')) 'Profile B missing iac.instructions.md'
@@ -259,7 +287,7 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.opencode\opencode.json'))) 'Profile B should not generate OpenCode config for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'config\konsist'))) 'Profile B should not contain Kotlin Konsist config'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'docs\ui-bench'))) 'Profile B should not contain UI bench'
-    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig')) {
+    foreach ($checkRel in ('AGENTS.md', 'scripts\Invoke-FastGates.ps1', 'scripts\fast-gates.sh', '.githooks\commit-msg', '.githooks\pre-commit', '.githooks\pre-push', '.ignore', '.editorconfig')) {
         $txt = Get-Content -Raw -Path (Join-Path $ProfileBDir $checkRel)
         Assert-True (-not $txt.Contains('ty check')) "Profile B file '$checkRel' leaked the Python-only ty checker"
         Assert-True (-not $txt.Contains('python_type_checker')) "Profile B file '$checkRel' leaked the Python-only checker option"

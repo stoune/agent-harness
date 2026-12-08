@@ -23,6 +23,7 @@ USAGE:
 
   agent-ctl hook session-start
   agent-ctl hook pre-tool-use
+  agent-ctl hook commit-msg <MESSAGE_FILE>
   agent-ctl hook normalize-lf (--staged | --worktree)
 
   agent-ctl lesson list
@@ -466,6 +467,13 @@ fn dispatch_hook(args: &[String]) -> i32 {
     match args[0].as_str() {
         "session-start" => hooks::cmd_session_start(&repo_root),
         "pre-tool-use" => hooks::cmd_pre_tool_use(&repo_root),
+        "commit-msg" => {
+            if args.len() != 2 {
+                eprintln!("ERROR: usage: agent-ctl hook commit-msg <MESSAGE_FILE>");
+                return 2;
+            }
+            hooks::cmd_commit_msg(&repo_root, std::path::Path::new(&args[1]))
+        }
         "normalize-lf" => {
             let mut staged = false;
             let mut worktree = false;

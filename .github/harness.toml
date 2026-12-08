@@ -9,6 +9,7 @@ tasks_dir = "docs/tasks"
 
 [guardrails]
 protected_branches = ["main", "master"]
+include_copilot_coauthor = false
 allow_git_remote = false
 allow_git_remote_env = "AGENT_ALLOW_GIT_REMOTE"
 skip_hooks_env = "AGENT_SKIP_HOOKS"

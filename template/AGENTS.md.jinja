@@ -8,6 +8,10 @@
 |---|---|
 | Protected branches | Do not commit directly to or force-mutate `{{ protected_branches }}`. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
+| Commit co-author setting | Before an agent-created commit, read `[guardrails].include_copilot_coauthor` in `.github/harness.toml`. |
+| Commit co-author enabled | If the setting is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
+| Commit co-author disabled | If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer from each new commit message. |
+| Existing commits | Do not rewrite existing commits. |
 | Git stash | Do not run mutating `git stash` commands; commit or keep changes explicitly. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |

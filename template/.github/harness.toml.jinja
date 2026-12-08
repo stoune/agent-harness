@@ -9,6 +9,7 @@ tasks_dir = "docs/tasks"
 {% endif %}
 [guardrails]
 protected_branches = [{% for b in protected_branches.split(',') %}"{{ b.strip() }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+include_copilot_coauthor = {{ "true" if include_copilot_coauthor else "false" }}
 allow_git_remote = false
 allow_git_remote_env = "AGENT_ALLOW_GIT_REMOTE"
 skip_hooks_env = "AGENT_SKIP_HOOKS"

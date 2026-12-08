@@ -89,6 +89,11 @@ protected_branches:
   help: Comma-separated Git branches protected against direct switches and force mutations.
   default: "main, master"
 
+include_copilot_coauthor:
+  type: bool
+  help: Include a Copilot co-author trailer in future agent-created commits.
+  default: false
+
 stack_kotlin:
   type: str
   help: Kotlin capability pack variant.

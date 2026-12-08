@@ -9,6 +9,7 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 | Protected branches | Do not force-mutate `main` or `master`. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
 | Git stash | Do not use `git stash` to hide user changes. Check the target worktree before a merge or branch switch; proceed if clean, otherwise preserve its changes and stop or use a separate clean worktree. Stash only agent-owned changes after recording the status and confirming a restoration plan. |
+| Copilot co-author | `.githooks/commit-msg` removes the exact Copilot trailer from new commit messages because `[guardrails].include_copilot_coauthor` is `false`. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
 | Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. |
@@ -47,3 +48,4 @@ Run the smallest check covering your change; run the full E2E suite when `copier
 - `agent-ctl` lints & unit tests: `.\scripts\Build-AgentCtl.ps1 -Clippy -Test`
 - Full template & hook E2E (Windows): `.\scripts\Test-HarnessE2E.ps1`
 - Full template & hook E2E (POSIX): `sh ./scripts/test-harness-e2e.sh`
+- On Windows, run POSIX E2E in WSL, not Git Bash. If a test checks Unix executable bits and the repository is under `/mnt/<drive>`, confirm WSL metadata support or use a clean WSL-native worktree.
