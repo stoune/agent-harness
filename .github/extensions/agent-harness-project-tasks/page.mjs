@@ -6,40 +6,55 @@ export function renderPage() {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Завдання проєкту</title>
   <style>
-    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
-    body { margin: 0; padding: 1.25rem; background: Canvas; color: CanvasText; }
-    main { max-width: 1100px; margin: 0 auto; }
-    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-    h1 { margin: 0; font-size: 1.6rem; }
-    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 1rem 0; }
-    label { font-weight: 600; }
-    input, select, button { font: inherit; }
-    input, select { padding: .45rem .55rem; color: CanvasText; background: Canvas; border: 1px solid GrayText; border-radius: .35rem; }
-    .checkbox-filter { display: inline-flex; align-items: center; gap: .35rem; }
-    .checkbox-filter input { margin: 0; }
-    button { padding: .45rem .75rem; color: ButtonText; background: ButtonFace; border: 1px solid GrayText; border-radius: .35rem; cursor: pointer; }
+    :root { color-scheme: light; font-family: "Segoe UI", sans-serif; color: #172033; background: #f4f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1200px, 100%); margin: 0 auto; padding: 28px; }
+    .page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 6px; color: #526179; font-size: .82rem; font-weight: 650; letter-spacing: .04em; }
+    h1 { margin: 0; font-size: 1.8rem; }
+    .subheading { margin: 7px 0 0; color: #526179; }
+    input, select, button { min-height: 40px; border: 1px solid #c8d0dd; border-radius: 7px; font: inherit; }
+    button { padding: 8px 14px; border-color: #244c9a; color: white; background: #244c9a; cursor: pointer; font-weight: 650; }
+    button.secondary { border-color: #c8d0dd; color: #172033; background: white; }
     button:disabled { cursor: wait; opacity: .65; }
-    .checkbox-control { display: inline-flex; align-items: center; gap: .4rem; }
-    .checkbox-control input { width: 1rem; height: 1rem; accent-color: Highlight; }
-    :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
-    #message { min-height: 1.5em; }
-    #message[data-error="true"] { border-inline-start: .25rem solid currentColor; padding-inline-start: .5rem; font-weight: 600; }
-    #last-refresh { color: GrayText; }
-    #task-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: .8rem; }
-    article { border: 1px solid GrayText; border-radius: .55rem; padding: .9rem; }
-    article h2 { margin: 0 0 .45rem; font-size: 1.05rem; overflow-wrap: anywhere; }
-    article p { margin: .4rem 0; }
-    .meta { color: GrayText; font-size: .9rem; }
-    .status-control { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .45rem; margin-top: .8rem; }
-    .empty { grid-column: 1 / -1; padding: 1rem; border: 1px dashed GrayText; border-radius: .55rem; }
-    @media (max-width: 520px) { body { padding: .8rem; } .status-control { grid-template-columns: 1fr; } }
+    input, select { padding: 8px 10px; color: #172033; background: white; }
+    :focus-visible { outline: 3px solid #76a7ff; outline-offset: 2px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; margin-bottom: 12px; border: 1px solid #d6dce6; border-radius: 10px; background: white; }
+    .toolbar label { font-weight: 700; }
+    .toolbar input[type="search"] { flex: 1; min-width: 200px; }
+    .checkbox-control { display: inline-flex; align-items: center; gap: 6px; }
+    .checkbox-control input { min-height: 0; width: 1rem; height: 1rem; accent-color: #244c9a; }
+    #count, #last-refresh { color: #526179; }
+    #message { min-height: 1.5em; color: #42526b; }
+    #message[data-error="true"] { padding: 12px; border-left: 4px solid #b42318; color: #7a271a; background: #fff1f0; font-weight: 600; }
+    #task-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); align-items: start; gap: 14px; overflow-x: auto; }
+    .column { min-height: 180px; padding: 12px; border: 1px solid #d6dce6; border-radius: 10px; background: #e9edf4; }
+    .column h2 { margin: 0 0 12px; font-size: 1rem; }
+    .column-count { margin-left: 6px; color: #526179; font-weight: 400; }
+    .column-list { display: grid; gap: 10px; }
+    article { padding: 12px; border: 1px solid #d6dce6; border-radius: 8px; background: white; }
+    article h3 { margin: 0; font-size: .98rem; overflow-wrap: anywhere; }
+    article h3 a { color: inherit; text-decoration: none; }
+    article h3 a:hover { color: var(--accent); text-decoration: underline; }
+    .task-id { color: #526179; font-size: .82rem; font-weight: 700; }
+    article p { margin: 10px 0 0; color: #526179; font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
+    .meta { font-size: .82rem; }
+    .status-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 10px; }
+    .status-control label { grid-column: 1 / -1; font-size: .82rem; font-weight: 700; }
+    .empty { margin: 0; color: #69778c; font-size: .9rem; }
+    @media (max-width: 760px) { main { padding: 18px; } }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1>Завдання проєкту</h1>
-      <button id="refresh" type="button">Оновити список</button>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">docs/tasks</p>
+        <h1>Дошка задач</h1>
+        <p class="subheading">Картки зберігаються у файлах репозиторію.</p>
+      </div>
+      <button id="refresh" class="secondary" type="button">Оновити</button>
     </header>
     <div class="toolbar">
       <label for="filter">Фільтр завдань</label>
@@ -48,7 +63,7 @@ export function renderPage() {
       <select id="status-filter">
         <option value="">Усі статуси</option>
       </select>
-      <label class="checkbox-filter" for="hide-completed">
+      <label class="checkbox-control" for="hide-completed">
         <input id="hide-completed" type="checkbox" checked>
         Приховувати завершені
       </label>
@@ -56,7 +71,7 @@ export function renderPage() {
     </div>
     <p id="last-refresh">Останнє успішне оновлення: ще не було.</p>
     <p id="message" role="status" aria-live="polite" aria-atomic="true">Завантаження завдань…</p>
-    <section id="task-list" aria-label="Картки завдань"></section>
+    <section id="task-list" aria-label="Завдання за статусами"></section>
   </main>
   <script>
     const statusLabels = {
@@ -114,14 +129,22 @@ export function renderPage() {
       if (!key) return;
       const target = [...document.querySelectorAll("[data-focus-key]")]
         .find((element) => element.dataset.focusKey === key);
-      (target && !target.disabled ? target : showDone).focus({ preventScroll: true });
+      (target && !target.disabled ? target : hideCompleted).focus({ preventScroll: true });
     }
 
     function makeTaskCard(task) {
       const article = document.createElement("article");
-      const heading = document.createElement("h2");
-      heading.textContent = task.id + " · " + task.title;
-      article.append(heading);
+      const heading = document.createElement("h3");
+      const titleLink = document.createElement("a");
+      titleLink.href = "/tasks/" + encodeURIComponent(task.id) + ".md";
+      titleLink.target = "_blank";
+      titleLink.rel = "noopener";
+      titleLink.textContent = task.title;
+      heading.append(titleLink);
+      const taskId = document.createElement("span");
+      taskId.className = "task-id";
+      taskId.textContent = task.id + " · " + task.priority;
+      article.append(heading, taskId);
 
       const summary = document.createElement("p");
       summary.textContent = task.summary;
@@ -129,7 +152,7 @@ export function renderPage() {
 
       const meta = document.createElement("p");
       meta.className = "meta";
-      meta.textContent = "Пріоритет: " + task.priority + " · Оновлено: " + task.updated;
+      meta.textContent = "Оновлено: " + task.updated;
       article.append(meta);
 
       if (task.dependsOn.length) {
@@ -195,6 +218,41 @@ export function renderPage() {
         }
       });
       controls.append(label, select, save);
+      if (task.status === "done") {
+        const archive = document.createElement("button");
+        archive.type = "button";
+        archive.className = "secondary";
+        archive.textContent = "Архівувати";
+        archive.setAttribute("aria-label", "Архівувати " + task.id);
+        archive.dataset.focusKey = "archive:" + task.id;
+        archive.disabled = refreshing || activeSaves.size > 0;
+        archive.addEventListener("click", async () => {
+          if (refreshing || activeSaves.size) return;
+          const currentTask = tasks.get(task.id);
+          if (!currentTask) return;
+          activeSaves.add(task.id);
+          refreshButton.disabled = true;
+          renderTasks();
+          showMessage("Архівування " + task.id + "…");
+          try {
+            await requestJson("/api/tasks/archive", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: task.id, expectedRevision: currentTask.revision })
+            });
+            tasks.delete(task.id);
+            pendingSelections.delete(task.id);
+            showMessage(task.id + " переміщено до docs/archive/tasks.");
+          } catch (error) {
+            showMessage(error.message, true);
+          } finally {
+            activeSaves.delete(task.id);
+            refreshButton.disabled = false;
+            renderTasks();
+          }
+        });
+        controls.append(archive);
+      }
       article.append(controls);
       return article;
     }
@@ -213,13 +271,29 @@ export function renderPage() {
         [task.id, task.title, task.summary].some((value) => String(value || "").toLocaleLowerCase().includes(query))
       );
       count.textContent = visible.length + " показано · " + filtered.length + " за фільтром · " + tasks.size + " загалом";
-      if (!visible.length) {
-        const empty = document.createElement("p");
-        empty.className = "empty";
-        empty.textContent = tasks.size ? "За вибраними фільтрами завдань немає." : "У docs/tasks/ ще немає карток.";
-        taskList.append(empty);
-      } else {
-        for (const task of visible) taskList.append(makeTaskCard(task));
+      for (const [status, label] of Object.entries(statusLabels)) {
+        if (selectedStatus && status !== selectedStatus) continue;
+        if (status === "done" && hideCompleted.checked) continue;
+        const group = visible.filter((task) => task.status === status);
+        if (!group.length && ["proposed", "local_accepted", "deferred"].includes(status)) continue;
+        const column = document.createElement("section");
+        column.className = "column";
+        const heading = document.createElement("h2");
+        const columnCount = document.createElement("span");
+        columnCount.className = "column-count";
+        columnCount.textContent = String(group.length);
+        heading.append(label, columnCount);
+        const list = document.createElement("div");
+        list.className = "column-list";
+        if (!group.length) {
+          const empty = document.createElement("p");
+          empty.className = "empty";
+          empty.textContent = "Немає карток";
+          list.append(empty);
+        }
+        for (const task of group) list.append(makeTaskCard(task));
+        column.append(heading, list);
+        taskList.append(column);
       }
       restoreFocus(focusKey);
     }

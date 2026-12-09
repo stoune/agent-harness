@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export const TASK_STATUSES = [
@@ -298,6 +298,52 @@ function serializeUpdate(source, operation) {
             updateQueues.delete(source);
         }
     });
+}
+
+export async function archiveTask(workspaceRoot, id, expectedRevision) {
+    if (typeof id !== "string" || !taskIdPattern.test(id)) {
+        throw new TaskStoreError("INVALID_INPUT", "Task ID is invalid.", 400);
+    }
+    if (typeof expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(expectedRevision)) {
+        throw new TaskStoreError("INVALID_INPUT", "Expected revision is invalid.", 400);
+    }
+    const source = join(taskDirectory(workspaceRoot), `${id}.md`);
+    const archiveDirectory = join(workspaceRoot, "docs", "archive", "tasks");
+    const target = join(archiveDirectory, `${id}.md`);
+    return serializeUpdate(source, () => withFileLock(source, async () => {
+        let text;
+        try {
+            text = await readFile(source, "utf8");
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                throw new TaskStoreError("NOT_FOUND", `Task ${id} was not found.`, 404);
+            }
+            throw new TaskStoreError("STORAGE_ERROR", `Cannot read ${source}: ${error.message}`, 500);
+        }
+        const current = parseCard(text, source);
+        if (revisionOf(text) !== expectedRevision) {
+            throw new TaskStoreError("CONFLICT", `Task ${id} changed since it was loaded; refresh and retry.`, 409);
+        }
+        if (current.status !== "done") {
+            throw new TaskStoreError("INVALID_INPUT", "Only done tasks can be archived.", 400);
+        }
+        try {
+            await mkdir(archiveDirectory, { recursive: true });
+            await writeFile(target, text, { encoding: "utf8", flag: "wx" });
+        } catch (error) {
+            if (error.code === "EEXIST") {
+                throw new TaskStoreError("CONFLICT", `Archive already contains ${id}.md.`, 409);
+            }
+            throw new TaskStoreError("STORAGE_ERROR", `Cannot write ${target}: ${error.message}`, 500);
+        }
+        try {
+            await unlink(source);
+        } catch (error) {
+            await unlink(target).catch(() => {});
+            throw new TaskStoreError("STORAGE_ERROR", `Cannot remove ${source}: ${error.message}`, 500);
+        }
+        return { id, archived: true };
+    }));
 }
 
 export async function updateTaskStatus(workspaceRoot, id, expectedStatus, status, expectedRevision) {

@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
-import { listTasks, TaskStoreError, updateTaskStatus } from "./tasks.mjs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { archiveTask, listTasks, TaskStoreError, updateTaskStatus } from "./tasks.mjs";
 import { renderPage } from "./page.mjs";
 
 function respondJson(response, status, value) {
@@ -43,6 +45,28 @@ async function handleRequest(request, response, workspaceRoot) {
         response.end(renderPage());
         return;
     }
+    if (request.method === "GET" && /^\/tasks\/[^/]+\.md$/.test(url.pathname)) {
+        const id = decodeURIComponent(url.pathname.slice("/tasks/".length, -".md".length));
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) {
+            throw new TaskStoreError("INVALID_INPUT", "Task ID is invalid.", 400);
+        }
+        let text;
+        try {
+            text = await readFile(join(workspaceRoot, "docs", "tasks", `${id}.md`), "utf8");
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                throw new TaskStoreError("NOT_FOUND", `Task ${id} was not found.`, 404);
+            }
+            throw error;
+        }
+        response.writeHead(200, {
+            "Content-Type": "text/markdown; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        });
+        response.end(text);
+        return;
+    }
     if (request.method === "GET" && url.pathname === "/api/tasks") {
         respondJson(response, 200, await listTasks(workspaceRoot));
         return;
@@ -56,6 +80,11 @@ async function handleRequest(request, response, workspaceRoot) {
             workspaceRoot, input?.id, input?.expectedStatus, input?.status, input.expectedRevision,
         );
         respondJson(response, 200, task);
+        return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/tasks/archive") {
+        const input = await readJsonBody(request);
+        respondJson(response, 200, await archiveTask(workspaceRoot, input?.id, input?.expectedRevision));
         return;
     }
     respondJson(response, 404, { error: "Not found." });
