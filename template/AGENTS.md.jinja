@@ -11,7 +11,7 @@
 | Commit co-author setting | Before an agent-created commit, read `[guardrails].include_copilot_coauthor` in `.github/harness.toml`. |
 | Commit co-author enabled | If the setting is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
 | Commit co-author disabled | If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer from each new commit message. |
-| Existing commits | Do not rewrite existing commits. |
+| Existing commits | Do not rewrite existing commits, except for the feature rebase in Local Feature Integration. |
 | Git stash | Record status, identify the changes, and confirm a restore plan first. Stash agent-owned changes, or other changes only with explicit user approval. Before `drop` or `clear`, identify the stash entries and proceed only on explicit user instruction. Before a merge or branch switch, check the target worktree; if it is dirty, preserve its changes and stop or use a separate clean worktree. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |
 | Line endings | Keep UTF-8 and `LF` line endings on all tracked text files (`.bat`/`.cmd` stay `CRLF`). |
@@ -27,6 +27,20 @@
 {% endif %}{% if docs_language != 'en' %}| Documentation language | Write human-facing docs (`README.md`, `docs/**/*.md`) in `{{ docs_language }}` per `.github/instructions/documentation.instructions.md`; keep machine instructions in English. |
 {% endif %}{% if stack_iac %}| IaC safety | Never run `terraform destroy` or `terraform apply -auto-approve` from agent sessions. |
 {% endif %}
+## Local Feature Integration
+
+- When closing a feature for integration, identify its target branch and feature branch.
+- Check `git worktree list` for other active work. If roadmap claims are enabled, check `agent-ctl plan status`. Check both worktrees with `git status --porcelain --untracked-files=all`. If either is dirty or used by someone else, stop and preserve its work.
+- Use an existing permitted worktree for the target branch. If none is available, stop and request user action. Do not bypass hooks or approvals.
+- Check the feature-only commits and local remote-tracking refs. If a feature commit is shared, its sharing status is uncertain, or the feature has merge commits, stop and ask before rewriting its history. Local refs can be stale.
+- Rebase only the feature branch onto the target branch. Resolve conflicts without discarding changes. If blocked, stop and report the rebase state.
+- Run the task checks and repository verification gates on the rebased feature branch. If a check fails or is unavailable, stop and report it.
+- Run `git merge --ff-only <feature-branch>` in the target worktree. If it fails, stop and report it. Do not create a merge commit.
+- After a successful merge, verify that the feature branch is an ancestor of the target branch.
+- If the feature branch is checked out in a worktree, leave the worktree and branch intact and report the cleanup blocker. Retry cleanup only after the worktree is safely released.
+- Otherwise, delete the integrated local feature branch with `git branch -d <feature-branch>`. Do not force-delete branches.
+- Do not fetch, push, delete remote branches, or rewrite the target branch as part of this workflow.
+
 ## Communication and Documentation
 
 - Respond in the user's language unless the configured chat language or user request says otherwise.

@@ -173,6 +173,19 @@ try {
     Assert-True ($standardAgents.Contains('Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>')) 'Profile A should specify the exact co-author trailer'
     Assert-True ($standardAgents.Contains('If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer')) 'Profile A should document commit-msg enforcement when disabled'
     Assert-True ($standardAgents.Contains('Use worktree-relative shell paths')) 'Generated instructions omit worktree-relative command paths'
+    Assert-True ($standardAgents.Contains('Do not bypass hooks or approvals')) 'Generated instructions omit integration permission boundaries'
+    Assert-True ($standardAgents.Contains('Rebase only the feature branch onto the target branch')) 'Generated instructions omit feature rebasing'
+    Assert-True ($standardAgents.Contains('Run the task checks and repository verification gates on the rebased feature branch')) 'Generated instructions omit post-rebase checks'
+    Assert-True ($standardAgents.Contains('git merge --ff-only <feature-branch>')) 'Generated instructions omit fast-forward-only merging'
+    Assert-True ($standardAgents.Contains('verify that the feature branch is an ancestor of the target branch')) 'Generated instructions omit integration verification'
+    Assert-True ($standardAgents.Contains('leave the worktree and branch intact')) 'Generated instructions omit active worktree protection'
+    Assert-True ($standardAgents.Contains('git branch -d <feature-branch>')) 'Generated instructions omit safe branch cleanup'
+    $rebaseIndex = $standardAgents.IndexOf('Rebase only the feature branch onto the target branch')
+    $checksIndex = $standardAgents.IndexOf('Run the task checks and repository verification gates on the rebased feature branch')
+    $mergeIndex = $standardAgents.IndexOf('git merge --ff-only <feature-branch>')
+    $verifyIndex = $standardAgents.IndexOf('verify that the feature branch is an ancestor of the target branch')
+    $cleanupIndex = $standardAgents.IndexOf('git branch -d <feature-branch>')
+    Assert-True ($rebaseIndex -lt $checksIndex -and $checksIndex -lt $mergeIndex -and $mergeIndex -lt $verifyIndex -and $verifyIndex -lt $cleanupIndex) 'Generated integration steps are out of order'
     $profileAHarness = Get-Content -Raw (Join-Path $ProfileADir '.github\harness.toml')
     Assert-True ($profileAHarness.Contains('include_copilot_coauthor = true')) 'Profile A should render the enabled co-author setting'
     Assert-True ($standardAgents.Contains('Never change paths to bypass an approval or access restriction')) 'Generated instructions omit permission boundaries'

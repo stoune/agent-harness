@@ -251,6 +251,11 @@ grep -Fq 'include_copilot_coauthor' "$PROF_A/AGENTS.md" || fail "Profile A shoul
 grep -Fq 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' "$PROF_A/AGENTS.md" || fail "Profile A should specify the exact co-author trailer"
 grep -Fq 'If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer' "$PROF_A/AGENTS.md" || fail "Profile A should document commit-msg enforcement when disabled"
 grep -Fq 'Use worktree-relative shell paths' "$PROF_A/AGENTS.md" || fail "generated instructions omit worktree-relative command paths"
+grep -Fq 'Rebase only the feature branch onto the target branch' "$PROF_A/AGENTS.md" || fail "generated instructions omit feature rebasing"
+grep -Fq 'Run the task checks and repository verification gates on the rebased feature branch' "$PROF_A/AGENTS.md" || fail "generated instructions omit post-rebase checks"
+grep -Fq 'git merge --ff-only <feature-branch>' "$PROF_A/AGENTS.md" || fail "generated instructions omit fast-forward-only merging"
+grep -Fq 'leave the worktree and branch intact' "$PROF_A/AGENTS.md" || fail "generated instructions omit active worktree protection"
+grep -Fq 'git branch -d <feature-branch>' "$PROF_A/AGENTS.md" || fail "generated instructions omit safe branch cleanup"
 grep -Fq 'include_copilot_coauthor = true' "$PROF_A/.github/harness.toml" || fail "Profile A should render the enabled co-author setting"
 grep -Fq 'Never change paths to bypass an approval or access restriction' "$PROF_A/AGENTS.md" || fail "generated instructions omit permission boundaries"
 if grep -q 'Learning Workflow' "$PROF_A/AGENTS.md"; then fail "standard workflow contains tutor instructions"; fi
