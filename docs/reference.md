@@ -63,6 +63,8 @@ flowchart LR
 | `protected_branches` | `str` (`main, master`) | Default branches | Branches guarded by `preToolUse` against direct switches and force mutations. |
 | `include_copilot_coauthor` | `bool` (`false`) | None | Writes `guardrails.include_copilot_coauthor` to `.github/harness.toml`; the `commit-msg` hook removes the exact Copilot co-author trailer from new commits when disabled. |
 
+See [Windows client compatibility](./client-compatibility.md) for verified surfaces, limitations, and acceptance checks.
+
 When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory; start it at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context. This does not add OpenCode hook or permission parity.
 
 When `agent_targets` includes `codex`, `.codex/hooks.json` registers `SessionStart` and `PreToolUse` hooks for startup context and supported shell commands. Skills in `.agents/skills/` include canonical templates from `.github/skills/`, so each skill has one source. Codex `PreToolUse` hooks do not support `ask` decisions. When a rule needs approval, its hook denies the command and prints guidance; other hosts retain their native approval behavior.

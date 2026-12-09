@@ -63,6 +63,8 @@ flowchart LR
 | `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
 | `include_copilot_coauthor` | `bool` (`false`) | Немає | Записує `guardrails.include_copilot_coauthor` у `.github/harness.toml`; коли налаштування вимкнене, hook `commit-msg` видаляє точний trailer Copilot з нових комітів. |
 
+Перевірені середовища, обмеження та перевірки приймання описано в [сумісності клієнтів у Windows](./client-compatibility.uk.md).
+
 Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode; запускайте його з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті. Це не додає сумісності hooks або permissions OpenCode.
 
 Якщо `agent_targets` містить `codex`, `.codex/hooks.json` реєструє hooks `SessionStart` та `PreToolUse` для стартового контексту й підтримуваних команд оболонки. Скіли в `.agents/skills/` безпосередньо включають канонічні шаблони з `.github/skills/`, тому кожен скіл має одне джерело. Codex не підтримує інтерактивне рішення hook `ask`. Коли правило вимагає погодження, hook блокує команду й показує пояснення; інші клієнти зберігають власну поведінку запиту дозволу.

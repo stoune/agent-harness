@@ -7,6 +7,7 @@
 <!-- BEGIN GENERATED TASKS -->
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
+| [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
 | [`T-016`](./tasks/T-016.md) | `P1` | `ready` (2026-12-08) | — | **Improve readability of agent explanations** — Make agent explanations and human-facing documentation understandable in this repository and generated projects. |
 | [`T-001`](./tasks/T-001.md) | `P1` | `done` (2026-11-30) | — | **Baseline modular harness and lite workflow** — Implement Copier template, native agent-ctl CLI, global skills, and simplified single-card workflow. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
