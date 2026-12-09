@@ -93,6 +93,8 @@ sh ./scripts/fast-gates.sh
 
 При `agent_targets=opencode` згенерований `.opencode/opencode.json` підключає project skills та файли інструкцій. OpenCode завантажує налаштовані файли інструкцій у кожній сесії та не застосовує їхні метадані `applyTo` для вибору інструкцій за файлами. Запускайте OpenCode з кореня репозиторію; сумісність tool hooks поки не входить до цього профілю.
 
+При agent_targets=codex Copier створює .codex/hooks.json і надає згенеровані project skills у .agents/skills/ з канонічних джерел .github/skills/. Hook додає стартовий контекст і перевірку команд оболонки для підтримуваних shell-викликів у Codex. Codex не підтримує інтерактивне рішення hook ask, тому команда, що потребує погодження, блокується з поясненням; інші клієнти зберігають власну поведінку запиту дозволу.
+
 ### Локальна Gemma 4 E2B на Intel Mac (опційно)
 
 Для Intel Mac можна використати [Unsloth Studio](https://unsloth.ai/docs/new/studio/install): документація Unsloth зазначає підтримку Intel macOS 12+ і GGUF inference через llama.cpp без GPU. Це не Docker Model Runner. Підтримка конкретної конфігурації Late 2013 з OpenCore Legacy Patcher тут не перевірена.
@@ -150,3 +152,5 @@ sh ./scripts/run-gemma4-e2b-opencode.sh
 [Повернись живим](https://savelife.in.ua/donate/).
 
 Слава Україні! Героям слава! (Glory to Ukraine! Glory to the Heroes!)
+
+Для Codex використовуйте відповідну збірку `agent-ctl` і перегляньте та довірте згенеровані hooks у клієнті. Тести шаблону не підтверджують автоматично цей крок налаштування. Авторизацію й моделі залишайте в налаштуваннях користувача.

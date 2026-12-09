@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$PATH:$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 
 if ! command -v agent-ctl >/dev/null 2>&1; then
   echo "ERROR: agent-ctl not found in PATH; cannot enforce the commit message policy." >&2

@@ -22,4 +22,5 @@
 | [`T-013`](./tasks/T-013.md) | `P1` | `done` (2026-12-08) | — | **Add fingerprinted privacy exceptions** — Suppress one privacy rule for a unique, hashed file fragment without line-number anchors. |
 | [`T-014`](./tasks/T-014.md) | `P1` | `done` (2026-12-08) | — | **Request interactive approval for guarded operations** — Offer an opt-in native approval prompt without weakening default denials. |
 | [`T-015`](./tasks/T-015.md) | `P1` | `done` (2026-12-08) | — | **Allow guarded Git stash operations** — Allow guarded Git stash operations |
+| [`T-017`](./tasks/T-017.md) | `P1` | `done` (2026-12-09) | — | **Add compatible Codex host adapter** — Codex hooks and shared skills verified by native, Windows, and POSIX E2E gates. |
 <!-- END GENERATED TASKS -->

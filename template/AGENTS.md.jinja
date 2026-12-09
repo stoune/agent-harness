@@ -101,6 +101,7 @@ When the work reveals a repeatable mistake, record it with `agent-ctl lesson add
 | Knowledge check | `.github/skills/check/SKILL.md` |
 | Technical decision log | `docs/decisions.md` |
 {% else %}| Feature / RFC breakdown | `.github/skills/prd-to-rfc/SKILL.md` |
+{% endif %}{% if 'codex' in agent_targets.lower() or 'all' in agent_targets.lower() %}| Codex project skills | `.agents/skills/` (included from canonical sources in `.github/skills/`) |
 {% endif %}{% if include_starter_examples %}| Agent quickstart & sample prompts | `docs/QUICKSTART-AGENT.md` |
 {% endif %}{% if docs_language != 'en' %}| Human-facing docs (`{{ docs_language }}`) | `.github/instructions/documentation.instructions.md` |
 {% endif %}{% if stack_kotlin != 'none' %}| Kotlin (`{{ stack_kotlin }}`) rules | `.github/instructions/kotlin.instructions.md` |

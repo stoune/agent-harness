@@ -7,6 +7,7 @@ REAL_UV="$(command -v uv || true)"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+AGENT_CTL_RELEASE="$REPO_ROOT/agent-ctl/target/release"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-harness-posix-e2e.XXXXXX")"
 
 cleanup() {
@@ -17,6 +18,41 @@ trap cleanup EXIT INT TERM
 fail() {
   echo "ASSERTION FAILED: $1" >&2
   exit 1
+}
+
+
+assert_codex_denied() {
+  printf '%s' "$1" | python3 -c 'import json,sys; result=json.load(sys.stdin).get("hookSpecificOutput",{}); assert result.get("hookEventName") == "PreToolUse"; assert result.get("permissionDecision") == "deny"' \
+    || fail "$2 did not return a nested Codex deny"
+}
+
+assert_codex_config() {
+  profile="$1"
+  label="$2"
+  hooks_file="$profile/.codex/hooks.json"
+  harness_file="$profile/.github/harness.toml"
+  [ -f "$hooks_file" ] || fail "$label is missing .codex/hooks.json"
+  [ -d "$profile/.agents/skills" ] || fail "$label is missing mirrored skills"
+  python3 - "$hooks_file" "$harness_file" <<'PY'
+import json, re, sys
+from pathlib import Path
+config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert set(config) == {"hooks"}, "Codex config must use the hooks root schema"
+hooks = config["hooks"]
+assert "SessionStart" in hooks, "Codex config omitted SessionStart"
+assert "PreToolUse" in hooks, "Codex config omitted PreToolUse"
+session = hooks["SessionStart"][0]
+assert "startup" in session["matcher"], "SessionStart matcher omitted startup"
+assert session["hooks"][0]["type"] == "command"
+assert session["hooks"][0]["command"] == "agent-ctl hook session-start --host codex"
+pre_tool = next(item for item in hooks["PreToolUse"] if re.search(r"(^|\|)Bash(\||$)", item["matcher"]))
+assert pre_tool["hooks"][0]["type"] == "command"
+assert pre_tool["hooks"][0]["command"] == "agent-ctl hook pre-tool-use --host codex"
+for path in sys.argv[1:]:
+    assert not re.search(r"(?i)\b(model|provider)\b", Path(path).read_text(encoding="utf-8")), "template config leaked model/provider fields"
+PY
+  diff -qr "$profile/.github/skills" "$profile/.agents/skills" >/dev/null 2>&1 \
+    || fail "$label canonical and mirrored skill trees differ"
 }
 
 assert_push_rejected() {
@@ -94,7 +130,7 @@ test_python_checker_profile() {
   UV_FAIL_MATCH=__never__
   export UV_FAIL_MATCH
   : > "$UV_LOG"
-  if ! (cd "$profile_dir" && HOME="$FAKE_PY_HOME" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
+  if ! (cd "$profile_dir" && HOME="$FAKE_PY_HOME" PATH="$FAKE_PY_TOOLS:$PATH" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
     fail "$profile_name FastGates failed with successful fake checkers"
   fi
   case "$checker" in
@@ -122,7 +158,7 @@ test_python_checker_profile() {
     : > "$UV_LOG"
     UV_FAIL_MATCH="$failure"
     export UV_FAIL_MATCH
-    if (cd "$profile_dir" && HOME="$FAKE_PY_HOME" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
+    if (cd "$profile_dir" && HOME="$FAKE_PY_HOME" PATH="$FAKE_PY_TOOLS:$PATH" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
       fail "$profile_name hid failing checker '$failure'"
     fi
     grep -Fq "run --locked $failure" "$UV_LOG" || fail "$profile_name did not invoke failing checker '$failure'"
@@ -135,10 +171,12 @@ test_python_checker_profile() {
   IFS="$old_ifs"
 }
 
-if ! command -v agent-ctl >/dev/null 2>&1; then
-  echo "==> agent-ctl not in PATH; running install-harness.sh..."
-  sh "$REPO_ROOT/scripts/install-harness.sh"
+if [ ! -x "$AGENT_CTL_RELEASE/agent-ctl" ]; then
+  fail "build the worktree release binary with cargo build --locked --manifest-path agent-ctl/Cargo.toml --release before running this E2E suite"
 fi
+PATH="$AGENT_CTL_RELEASE:$PATH"
+export PATH
+[ "$(command -v agent-ctl)" = "$AGENT_CTL_RELEASE/agent-ctl" ] || fail "E2E did not resolve agent-ctl from the worktree release directory"
 
 # Verify skill installer in an isolated HOME so test runs stay side-effect-free.
 FAKE_HOME="$TMP_ROOT/home"
@@ -219,6 +257,77 @@ grep -q '^trigger: always_on$' "$PROF_A/.agent/rules/harness.md" || fail "Antigr
 [ -f "$PROF_A/config/konsist/ArchitectureKonsistTest.kt" ] || fail "missing ArchitectureKonsistTest.kt"
 [ ! -e "$PROF_A/tach.toml" ] || fail "unexpected tach.toml in Kotlin repo"
 [ ! -e "$PROF_A/deny.toml" ] || fail "unexpected deny.toml in Kotlin repo"
+
+
+# Codex host integration: all targets and Codex-only generation.
+PROF_CODEX="$TMP_ROOT/codex-only"
+mkdir -p "$PROF_CODEX"
+git -C "$PROF_CODEX" init -q -b main
+git -C "$PROF_CODEX" config user.name "E2E Runner"
+git -C "$PROF_CODEX" config user.email "e2e@example.invalid"
+git -C "$PROF_CODEX" config core.hooksPath "$TMP_ROOT/no-hooks"
+(
+  cd "$PROF_CODEX"
+  run_copier copy --trust --defaults \
+    -d project_name=codex-only \
+    -d agent_targets=codex \
+    "$TPL_REPO" .
+)
+assert_codex_config "$PROF_A" "all-target profile"
+assert_codex_config "$PROF_CODEX" "Codex-only profile"
+
+# Exercise real CLI payloads from the Codex-only generated project.
+python3 - "$PROF_CODEX/.github/harness.toml" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+updated = text.replace("[guardrails]", "[guardrails]\ninteractive_approval = true", 1)
+if updated == text:
+    raise SystemExit("Codex fixture could not find [guardrails]")
+path.write_text(updated, encoding="utf-8")
+PY
+
+malformed_payloads='not json
+[]
+{}
+{"tool_name":"Bash"}
+{"tool_name":"Bash","tool_input":{"command":42}}
+{"tool_name":"Bash","tool_input":{"command":"git status","cmd":"git push origin main"}}'
+while IFS= read -r payload; do
+  decision="$(cd "$PROF_CODEX" && printf '%s' "$payload" | agent-ctl hook pre-tool-use --host codex)"
+  assert_codex_denied "$decision" "Malformed Codex payload"
+done <<EOF
+$malformed_payloads
+EOF
+
+for tool_name in Bash exec_command functions.exec_command powershell pwsh sh cmd terminal shell run_in_terminal; do
+  for command_key in command cmd; do
+    payload="$(printf '{"tool_name":"%s","tool_input":{"%s":"git push origin main"}}' "$tool_name" "$command_key")"
+    decision="$(cd "$PROF_CODEX" && printf '%s' "$payload" | agent-ctl hook pre-tool-use --host codex)"
+    assert_codex_denied "$decision" "Codex shell alias $tool_name/$command_key"
+  done
+done
+
+CODEX_ASK="$(cd "$PROF_CODEX" && printf '%s' '{"tool_name":"Bash","tool_input":{"command":"copier update --trust --defaults"}}' | agent-ctl hook pre-tool-use --host codex)"
+assert_codex_denied "$CODEX_ASK" "Codex approval policy"
+printf '%s' "$CODEX_ASK" | python3 -c 'import json,sys; reason=json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"]; assert "does not support ask" in reason' \
+  || fail "Codex approval policy did not explain the deny mapping"
+COPILOT_ASK="$(cd "$PROF_CODEX" && printf '%s' '{"toolName":"bash","toolArgs":{"command":"copier update --trust --defaults"}}' | agent-ctl hook pre-tool-use --host copilot)"
+printf '%s' "$COPILOT_ASK" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result.get("permissionDecision") == "ask"; assert "hookSpecificOutput" not in result' \
+  || fail "Copilot approval policy did not preserve the top-level ask"
+
+# Resolve SessionStart from a nested directory in a linked worktree.
+git -C "$PROF_CODEX" add .
+git -C "$PROF_CODEX" commit -q -m "chore: create Codex fixture"
+CODEX_WORKTREE="$TMP_ROOT/codex-only-linked"
+git -C "$PROF_CODEX" worktree add -q -b e2e/codex-linked "$CODEX_WORKTREE" HEAD
+CODEX_NESTED="$CODEX_WORKTREE/src/nested"
+mkdir -p "$CODEX_NESTED"
+CODEX_SESSION="$(cd "$CODEX_NESTED" && agent-ctl hook session-start --host codex)"
+printf '%s' "$CODEX_SESSION" | python3 -c 'import json,sys; out=json.load(sys.stdin); specific=out["hookSpecificOutput"]; assert specific.get("hookEventName") == "SessionStart"; context=specific.get("additionalContext",""); assert "[codex-only session-start]" in context; assert "branch=e2e/codex-linked | linked_worktree=true" in context' \
+  || fail "nested worktree SessionStart output or root resolution failed"
+
 
 # Simulate cloned/generated non-executable hooks (0644) and verify session-start + fast-gates.sh auto-heal +x!
 chmod 0644 "$PROF_A/.githooks/commit-msg" "$PROF_A/.githooks/pre-commit" "$PROF_A/.githooks/pre-push" "$PROF_A/.githooks/post-merge" "$PROF_A/scripts/fast-gates.sh"
@@ -316,6 +425,8 @@ git -C "$PROF_B" config user.email "e2e@example.invalid"
     "$TPL_REPO" .
 )
 
+[ ! -e "$PROF_B/.codex/hooks.json" ] || fail "default non-Codex profile unexpectedly generated Codex hooks"
+[ ! -e "$PROF_B/.agents/skills" ] || fail "default non-Codex profile unexpectedly generated Codex skills"
 grep -Fq 'include_copilot_coauthor = false' "$PROF_B/.github/harness.toml" || fail "Profile B should default the co-author setting to disabled"
 [ -f "$PROF_B/.githooks/commit-msg" ] || fail "Profile B missing commit-msg hook"
 [ ! -e "$PROF_B/CLAUDE.md" ] || fail "unexpected CLAUDE.md for default agent target"
@@ -365,6 +476,8 @@ mkdir -p "$PROF_OPENCODE"
 [ -f "$PROF_OPENCODE/.opencode/opencode.json" ] || fail "OpenCode-only profile is missing OpenCode config"
 grep -Fq '"skills": ["./.github/skills"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose generated skills"
 grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose scoped instructions"
+[ ! -e "$PROF_OPENCODE/.codex/hooks.json" ] || fail "OpenCode-only profile unexpectedly generated Codex hooks"
+[ ! -e "$PROF_OPENCODE/.agents/skills" ] || fail "OpenCode-only profile unexpectedly generated Codex skills"
 [ ! -e "$PROF_OPENCODE/CLAUDE.md" ] || fail "OpenCode-only profile unexpectedly generated CLAUDE.md"
 [ ! -e "$PROF_OPENCODE/.agent/rules/harness.md" ] || fail "OpenCode-only profile unexpectedly generated Antigravity rule"
 

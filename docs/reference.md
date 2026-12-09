@@ -56,7 +56,7 @@ flowchart LR
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, `preToolUse` blocks for `destroy` and `apply -auto-approve`, plus `terraform fmt`, `tflint`, `yamllint`, `trivy config` gates. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (cycles & layers), `verify-ts`, `biome check`, `tsc --noEmit`, `depcruise` gates. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | `stitch-mockup-to-prd` skill, zero-dependency HTML comparison bench (`onion-skin-template.html`), and `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, and `.opencode/opencode.json` to expose project skills and instruction files to `opencode`. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, `.opencode/opencode.json` for OpenCode skills and instructions, and `.codex/hooks.json` plus `.agents/skills/` for Codex hooks and project skills. |
 | `docs_language` | `str` (`en`) | Localized `README.md` / `docs/` | When `!= 'en'` (e.g. `uk`), adds `.github/instructions/documentation.instructions.md` (machine rules in English, human docs in `docs_language`). |
 | `chat_language` | `str` (`inherit`) | Optional | Interactive agent chat language (`inherit`, `en`, `uk`, etc.). |
 | `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + untracked claims in `$GIT_COMMON_DIR/agent-claims.json`. |
@@ -64,6 +64,12 @@ flowchart LR
 | `include_copilot_coauthor` | `bool` (`false`) | None | Writes `guardrails.include_copilot_coauthor` to `.github/harness.toml`; the `commit-msg` hook removes the exact Copilot co-author trailer from new commits when disabled. |
 
 When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory; start it at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context. This does not add OpenCode hook or permission parity.
+
+When `agent_targets` includes `codex`, `.codex/hooks.json` registers `SessionStart` and `PreToolUse` hooks for startup context and supported shell commands. Skills in `.agents/skills/` include canonical templates from `.github/skills/`, so each skill has one source. Codex `PreToolUse` hooks do not support `ask` decisions. When a rule needs approval, its hook denies the command and prints guidance; other hosts retain their native approval behavior.
+
+The optional hook host is `auto`, `copilot`, `claude`, `codex`, or `opencode`; the default `auto` preserves existing payload detection. Explicit `codex` uses the documented nested output and canonical shell input. This flag does not add native OpenCode hook support.
+
+Standalone `.codex/hooks.json` needs no sibling config. Keep authentication and model defaults in user settings. Use a matching `agent-ctl` build, then review and trust the generated hooks in Codex before counting them as active. Template tests do not replace this host setup step.
 
 ### Direct `copier` CLI Examples
 
@@ -122,8 +128,8 @@ agent-ctl plan sync [--check] [--from-index]
 ### Guardrail Hooks, Privacy, and Lessons (`hook`, `privacy`, `lesson`)
 
 ```text
-agent-ctl hook session-start
-agent-ctl hook pre-tool-use
+agent-ctl hook session-start [--host <HOST>]
+agent-ctl hook pre-tool-use [--host <HOST>]
 agent-ctl hook normalize-lf (--staged | --worktree)
 agent-ctl hook commit-msg <MESSAGE_FILE>
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]

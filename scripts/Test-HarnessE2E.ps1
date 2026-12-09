@@ -5,11 +5,61 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$AgentCtlReleaseDir = Join-Path $RepoRoot 'agent-ctl\target\release'
+$ExpectedAgentCtl = Join-Path $AgentCtlReleaseDir 'agent-ctl.exe'
+if (-not (Test-Path -LiteralPath $ExpectedAgentCtl -PathType Leaf)) {
+    throw 'Build the worktree release binary with .\scripts\Build-AgentCtl.ps1 -Mode Native before running this E2E suite.'
+}
+$env:PATH = "$AgentCtlReleaseDir;$env:PATH"
+$ResolvedAgentCtl = (Get-Command agent-ctl -ErrorAction Stop).Source
+if ([System.IO.Path]::GetFullPath($ResolvedAgentCtl) -ine [System.IO.Path]::GetFullPath($ExpectedAgentCtl)) {
+    throw "E2E resolved agent-ctl outside the worktree release directory: $ResolvedAgentCtl"
+}
 $TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-harness-e2e-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 
 function Assert-True([bool]$Condition, [string]$Message) {
     if (-not $Condition) {
         throw "ASSERTION FAILED: $Message"
+    }
+}
+
+
+function Invoke-AgentCtlJson([string]$WorkDir, [string[]]$Arguments, [AllowNull()][string]$InputJson = $null) {
+    Push-Location $WorkDir
+    try {
+        if ($null -eq $InputJson) {
+            $output = & agent-ctl @Arguments 2>&1
+        } else {
+            $output = $InputJson | & agent-ctl @Arguments 2>&1
+        }
+        $exitCode = $LASTEXITCODE
+        Assert-True ($exitCode -eq 0) "agent-ctl $($Arguments -join ' ') failed in $WorkDir ($exitCode)"
+        $json = $output -join [Environment]::NewLine
+        try {
+            return ConvertFrom-Json -InputObject $json
+        } catch {
+            throw ("agent-ctl returned invalid JSON in {0}: {1}" -f $WorkDir, $json)
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+function Assert-CodexDenied($Output, [string]$Scenario) {
+    Assert-True ($Output.hookSpecificOutput.hookEventName -ceq 'PreToolUse') "$Scenario used the wrong Codex event envelope"
+    Assert-True ($Output.hookSpecificOutput.permissionDecision -ceq 'deny') "$Scenario was not denied by the Codex hook"
+}
+
+function Assert-EquivalentFiles([string]$CanonicalRoot, [string]$MirrorRoot, [string]$Scenario) {
+    Assert-True (Test-Path -LiteralPath $CanonicalRoot -PathType Container) "$Scenario is missing canonical skills"
+    Assert-True (Test-Path -LiteralPath $MirrorRoot -PathType Container) "$Scenario is missing mirrored skills"
+    $canonicalFiles = @(Get-ChildItem -LiteralPath $CanonicalRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($CanonicalRoot.Length + 1) } | Sort-Object)
+    $mirrorFiles = @(Get-ChildItem -LiteralPath $MirrorRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($MirrorRoot.Length + 1) } | Sort-Object)
+    Assert-True (($canonicalFiles -join [Environment]::NewLine) -ceq ($mirrorFiles -join [Environment]::NewLine)) "$Scenario skill file lists differ"
+    foreach ($relative in $canonicalFiles) {
+        $canonicalHash = (Get-FileHash -LiteralPath (Join-Path $CanonicalRoot $relative) -Algorithm SHA256).Hash
+        $mirrorHash = (Get-FileHash -LiteralPath (Join-Path $MirrorRoot $relative) -Algorithm SHA256).Hash
+        Assert-True ($canonicalHash -eq $mirrorHash) "$Scenario skill contents differ at $relative"
     }
 }
 
@@ -44,6 +94,7 @@ try {
     $ProfileADir  = Join-Path $TempRoot 'kotlin-android-ui'
     $ProfileBDir  = Join-Path $TempRoot 'rust-iac'
     $ProfileOpenCodeDir = Join-Path $TempRoot 'opencode-only'
+    $CodexOnlyDir = Join-Path $TempRoot 'codex-only'
 
     # 1. Stage a clean git-tagged copy of the template so `copier update` can resolve VCS tags.
     New-Item -ItemType Directory -Force -Path $TemplateRepo | Out-Null
@@ -130,6 +181,100 @@ try {
     $openCodeConfig = Get-Content -Raw (Join-Path $ProfileADir '.opencode\opencode.json') | ConvertFrom-Json
     Assert-True ($openCodeConfig.skills -contains './.github/skills') 'OpenCode config must expose generated skills'
     Assert-True ($openCodeConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode config must expose scoped instructions'
+
+
+    # Generate a dedicated Codex-only fixture alongside the all-target profile.
+    New-Item -ItemType Directory -Force -Path $CodexOnlyDir | Out-Null
+    Invoke-CheckedGit $CodexOnlyDir @('init', '-b', 'main')
+    Invoke-CheckedGit $CodexOnlyDir @('config', 'user.name', 'E2E Runner')
+    Invoke-CheckedGit $CodexOnlyDir @('config', 'user.email', 'e2e@example.invalid')
+    Invoke-CheckedGit $CodexOnlyDir @('config', 'core.hooksPath', (Join-Path $TempRoot 'no-hooks'))
+    Push-Location $CodexOnlyDir
+    try {
+        $copyArgs = @('copy', '--trust', '--defaults', '-d', 'project_name=codex-only', '-d', 'agent_targets=codex', $TemplateRepo, '.')
+        & copier @copyArgs
+        if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for Codex-only profile' }
+    } finally {
+        Pop-Location
+    }
+
+    # Verify Codex generation for all targets and for the Codex-only target.
+    foreach ($codexProfile in @(@{ Name = 'Profile A'; Root = $ProfileADir }, @{ Name = 'Codex-only'; Root = $CodexOnlyDir })) {
+        $codexHooksPath = Join-Path $codexProfile.Root '.codex\hooks.json'
+        Assert-True (Test-Path -LiteralPath $codexHooksPath -PathType Leaf) "$($codexProfile.Name) is missing .codex/hooks.json"
+        $codexHooks = Get-Content -Raw -LiteralPath $codexHooksPath | ConvertFrom-Json
+        $rootKeys = @($codexHooks.PSObject.Properties.Name)
+        Assert-True (($rootKeys -join ',') -ceq 'hooks') "$($codexProfile.Name) Codex config must use the hooks root schema"
+        $eventKeys = @($codexHooks.hooks.PSObject.Properties.Name)
+        Assert-True ($eventKeys -ccontains 'SessionStart') "$($codexProfile.Name) Codex hooks must use SessionStart"
+        Assert-True ($eventKeys -ccontains 'PreToolUse') "$($codexProfile.Name) Codex hooks must use PreToolUse"
+        $sessionHook = $codexHooks.hooks.SessionStart | Select-Object -First 1
+        Assert-True ($sessionHook.matcher.Contains('startup')) "$($codexProfile.Name) SessionStart matcher omitted startup"
+        Assert-True ($sessionHook.hooks[0].type -eq 'command') "$($codexProfile.Name) SessionStart hook must be a command"
+        Assert-True ($sessionHook.hooks[0].command -ceq 'agent-ctl hook session-start --host codex') "$($codexProfile.Name) SessionStart command omitted explicit Codex host"
+        $preToolHook = $codexHooks.hooks.PreToolUse | Where-Object { $_.matcher -cmatch '(^|\|)Bash(\||$)' } | Select-Object -First 1
+        Assert-True ($null -ne $preToolHook) "$($codexProfile.Name) PreToolUse matcher omitted Bash"
+        Assert-True ($preToolHook.hooks[0].type -eq 'command') "$($codexProfile.Name) PreToolUse hook must be a command"
+        Assert-True ($preToolHook.hooks[0].command -ceq 'agent-ctl hook pre-tool-use --host codex') "$($codexProfile.Name) PreToolUse command omitted explicit Codex host"
+        $configPaths = @($codexHooksPath, (Join-Path $codexProfile.Root '.github\harness.toml'))
+        foreach ($configPath in $configPaths) {
+            $configText = [System.IO.File]::ReadAllText($configPath)
+            Assert-True (-not [regex]::IsMatch($configText, '(?i)\b(model|provider)\b')) "$($codexProfile.Name) template config leaked model/provider fields"
+        }
+        Assert-EquivalentFiles (Join-Path $codexProfile.Root '.github\skills') (Join-Path $codexProfile.Root '.agents\skills') "$($codexProfile.Name)"
+    }
+
+    # Exercise the rendered Codex contract through the locally built CLI.
+    $codexHarnessPath = Join-Path $CodexOnlyDir '.github\harness.toml'
+    $codexHarness = [System.IO.File]::ReadAllText($codexHarnessPath)
+    $approvalSetting = '[guardrails]' + [Environment]::NewLine + 'interactive_approval = true'
+    $approvalEnabledHarness = $codexHarness.Replace('[guardrails]', $approvalSetting)
+    Assert-True ($approvalEnabledHarness -ne $codexHarness) 'Codex-only approval fixture could not find [guardrails]'
+    [System.IO.File]::WriteAllText($codexHarnessPath, $approvalEnabledHarness, [System.Text.UTF8Encoding]::new($false))
+
+    $codexPreToolArgs = @('hook', 'pre-tool-use', '--host', 'codex')
+    $malformedCodexPayloads = @(
+        'not json',
+        '[]',
+        '{}',
+        '{"tool_name":"Bash"}',
+        '{"tool_name":"Bash","tool_input":{"command":42}}',
+        '{"tool_name":"Bash","tool_input":{"command":"git status","cmd":"git push origin main"}}'
+    )
+    foreach ($payload in $malformedCodexPayloads) {
+        $decision = Invoke-AgentCtlJson -WorkDir $CodexOnlyDir -Arguments $codexPreToolArgs -InputJson $payload
+        Assert-CodexDenied $decision 'Malformed Codex payload'
+    }
+
+    foreach ($toolName in @('Bash', 'exec_command', 'functions.exec_command', 'powershell', 'pwsh', 'sh', 'cmd', 'terminal', 'shell', 'run_in_terminal')) {
+        foreach ($commandKey in @('command', 'cmd')) {
+            $toolInput = @{}
+            $toolInput[$commandKey] = 'git push origin main'
+            $payload = @{ tool_name = $toolName; tool_input = $toolInput } | ConvertTo-Json -Compress -Depth 4
+            $decision = Invoke-AgentCtlJson -WorkDir $CodexOnlyDir -Arguments $codexPreToolArgs -InputJson $payload
+            Assert-CodexDenied $decision "Codex shell alias $toolName/$commandKey"
+        }
+    }
+
+    $codexAsk = Invoke-AgentCtlJson -WorkDir $CodexOnlyDir -Arguments $codexPreToolArgs -InputJson '{"tool_name":"Bash","tool_input":{"command":"copier update --trust --defaults"}}'
+    Assert-CodexDenied $codexAsk 'Codex ask policy'
+    Assert-True ($codexAsk.hookSpecificOutput.permissionDecisionReason.Contains('does not support ask')) 'Codex approval request did not explain the deny mapping'
+    $copilotAsk = Invoke-AgentCtlJson -WorkDir $CodexOnlyDir -Arguments @('hook', 'pre-tool-use', '--host', 'copilot') -InputJson '{"toolName":"bash","toolArgs":{"command":"copier update --trust --defaults"}}'
+    Assert-True ($copilotAsk.permissionDecision -ceq 'ask') 'Copilot approval request did not remain ask'
+    Assert-True ($null -eq $copilotAsk.PSObject.Properties['hookSpecificOutput']) 'Copilot approval request unexpectedly used the nested Codex envelope'
+
+    # Verify nested cwd resolution from a linked worktree before checking SessionStart output.
+    Invoke-CheckedGit $CodexOnlyDir @('add', '.')
+    Invoke-CheckedGit $CodexOnlyDir ('commit', '-q', '-m', 'chore: create Codex fixture')
+    $CodexWorktreeDir = Join-Path $TempRoot 'codex-only-linked'
+    Invoke-CheckedGit $CodexOnlyDir @('worktree', 'add', '-b', 'e2e/codex-linked', $CodexWorktreeDir, 'HEAD')
+    $CodexNestedDir = Join-Path $CodexWorktreeDir 'src\nested'
+    New-Item -ItemType Directory -Force -Path $CodexNestedDir | Out-Null
+    $codexSession = Invoke-AgentCtlJson -WorkDir $CodexNestedDir -Arguments @('hook', 'session-start', '--host', 'codex')
+    Assert-True ($codexSession.hookSpecificOutput.hookEventName -ceq 'SessionStart') 'Codex SessionStart used the wrong event envelope'
+    $sessionContext = $codexSession.hookSpecificOutput.additionalContext
+    Assert-True ($sessionContext.Contains('[codex-only session-start]')) 'nested cwd lost the project config at the worktree root'
+    Assert-True ($sessionContext.Contains('branch=e2e/codex-linked | linked_worktree=true')) 'nested cwd did not resolve the linked worktree root'
 
     # Verify strict absence of Python/Rust/IaC/TS artifacts and tool names.
     $forbiddenFilesA = @(
@@ -252,6 +397,8 @@ try {
         $TemplateRepo $ProfileBDir
     if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for Profile B' }
 
+    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.codex\hooks.json'))) 'Default non-Codex profile unexpectedly generated Codex hooks'
+    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.agents\skills'))) 'Default non-Codex profile unexpectedly generated Codex skills'
     $profileBHarness = Get-Content -Raw (Join-Path $ProfileBDir '.github\harness.toml')
     Assert-True ($profileBHarness.Contains('include_copilot_coauthor = false')) 'Profile B should default the co-author setting to disabled'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.githooks\commit-msg')) 'Profile B missing commit-msg hook'
@@ -304,6 +451,8 @@ try {
     $openCodeOnlyConfig = Get-Content -Raw (Join-Path $ProfileOpenCodeDir '.opencode\opencode.json') | ConvertFrom-Json
     Assert-True ($openCodeOnlyConfig.skills -contains './.github/skills') 'OpenCode-only config must expose generated skills'
     Assert-True ($openCodeOnlyConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode-only config must expose scoped instructions'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.codex\hooks.json'))) 'OpenCode-only profile should not generate Codex hooks'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.agents\skills'))) 'OpenCode-only profile should not generate Codex skills'
     Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir 'CLAUDE.md'))) 'OpenCode-only profile should not generate CLAUDE.md'
     Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.agent\rules\harness.md'))) 'OpenCode-only profile should not generate Antigravity rules'
 

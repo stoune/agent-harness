@@ -21,8 +21,8 @@ USAGE:
   agent-ctl plan validate
   agent-ctl plan sync [--check] [--from-index]
 
-  agent-ctl hook session-start
-  agent-ctl hook pre-tool-use
+  agent-ctl hook session-start [--host <auto|copilot|claude|codex|opencode>]
+  agent-ctl hook pre-tool-use [--host <auto|copilot|claude|codex|opencode>]
   agent-ctl hook commit-msg <MESSAGE_FILE>
   agent-ctl hook normalize-lf (--staged | --worktree)
 
@@ -455,6 +455,15 @@ fn parse_and_run_progress(repo_root: &std::path::Path, args: &[String]) -> i32 {
     )
 }
 
+fn parse_hook_host(args: &[String]) -> Result<hooks::HookHost, &'static str> {
+    match args {
+        [] => Ok(hooks::HookHost::Auto),
+        [flag, value] if flag == "--host" => hooks::HookHost::parse(value)
+            .ok_or("unknown hook host; use auto, copilot, claude, codex, or opencode"),
+        _ => Err("expected optional --host <auto|copilot|claude|codex|opencode>"),
+    }
+}
+
 fn dispatch_hook(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print!("{HELP_TEXT}");
@@ -465,8 +474,20 @@ fn dispatch_hook(args: &[String]) -> i32 {
     let repo_root = git::resolve_repo_root(&cwd);
 
     match args[0].as_str() {
-        "session-start" => hooks::cmd_session_start(&repo_root),
-        "pre-tool-use" => hooks::cmd_pre_tool_use(&repo_root),
+        "session-start" | "pre-tool-use" => {
+            let host = match parse_hook_host(&args[1..]) {
+                Ok(host) => host,
+                Err(reason) => {
+                    eprintln!("ERROR: {reason}");
+                    return 2;
+                }
+            };
+            if args[0] == "session-start" {
+                hooks::cmd_session_start_for_host(&repo_root, host)
+            } else {
+                hooks::cmd_pre_tool_use_for_host(&repo_root, host)
+            }
+        }
         "commit-msg" => {
             if args.len() != 2 {
                 eprintln!("ERROR: usage: agent-ctl hook commit-msg <MESSAGE_FILE>");
@@ -691,5 +712,21 @@ fn dispatch_stitch(args: &[String]) -> i32 {
             eprintln!("ERROR: unknown `stitch` subcommand {other:?}.");
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod hook_host_tests {
+    use super::*;
+    #[test]
+    fn hook_host_flags_are_explicit_and_reject_unknown_arguments() {
+        assert_eq!(parse_hook_host(&[]), Ok(hooks::HookHost::Auto));
+        assert_eq!(
+            parse_hook_host(&["--host".into(), "codex".into()]),
+            Ok(hooks::HookHost::Codex)
+        );
+        assert!(parse_hook_host(&["--host".into()]).is_err());
+        assert!(parse_hook_host(&["--host".into(), "unknown".into()]).is_err());
+        assert!(parse_hook_host(&["--invalid".into()]).is_err());
     }
 }

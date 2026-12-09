@@ -53,6 +53,28 @@ pub enum HookDecision {
     Ask(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookHost {
+    Auto,
+    Copilot,
+    Claude,
+    Codex,
+    OpenCode,
+}
+
+impl HookHost {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "copilot" => Some(Self::Copilot),
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "opencode" => Some(Self::OpenCode),
+            _ => None,
+        }
+    }
+}
+
 fn hooks_skipped(config: &HarnessConfig) -> bool {
     if env::var("AGENT_SKIP_HOOKS").as_deref() == Ok("1") {
         return true;
@@ -73,6 +95,10 @@ fn git_remote_allowed(config: &HarnessConfig) -> bool {
 }
 
 pub fn cmd_session_start(repo_root: &Path) -> i32 {
+    cmd_session_start_for_host(repo_root, HookHost::Auto)
+}
+
+pub fn cmd_session_start_for_host(repo_root: &Path, host: HookHost) -> i32 {
     let config = HarnessConfig::load(repo_root).unwrap_or_default();
     if hooks_skipped(&config) {
         return 0;
@@ -118,20 +144,51 @@ pub fn cmd_session_start(repo_root: &Path) -> i32 {
         "[{label} session-start] branch={branch} | linked_worktree={linked_wt} | active_claims={} | ready_tasks={ready_display}",
         claims.len()
     )];
-    for (tid, info) in &claims {
+    for (tid, info) in claims.iter().take(10) {
         lines.push(format!(
             "  CLAIMED {tid}: worktree={} note={}",
-            info.worktree, info.note
+            info.worktree,
+            startup_note(&info.note)
+        ));
+    }
+    if claims.len() > 10 {
+        lines.push(format!(
+            "  {} additional claims omitted; use plan status.",
+            claims.len() - 10
         ));
     }
 
-    let out = SessionStartOutput {
-        additional_context: lines.join("\n"),
-    };
+    let out = session_start_output(host, lines.join("\n"));
     if let Ok(json) = serde_json::to_string(&out) {
         println!("{json}");
     }
     0
+}
+
+fn startup_note(note: &str) -> String {
+    let flat = note.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = flat.chars();
+    let mut short: String = chars.by_ref().take(140).collect();
+    if chars.next().is_some() {
+        short.push_str("...");
+    }
+    short
+}
+
+fn session_start_output(host: HookHost, context: String) -> Value {
+    if matches!(host, HookHost::Codex | HookHost::Claude) {
+        serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": context,
+            }
+        })
+    } else {
+        serde_json::to_value(SessionStartOutput {
+            additional_context: context,
+        })
+        .expect("session context is serializable")
+    }
 }
 
 pub fn cmd_commit_msg(repo_root: &Path, message_path: &Path) -> i32 {
@@ -187,19 +244,21 @@ fn strip_copilot_coauthor_trailer(message: &[u8]) -> Vec<u8> {
 }
 
 pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
+    cmd_pre_tool_use_for_host(repo_root, HookHost::Auto)
+}
+
+pub fn cmd_pre_tool_use_for_host(repo_root: &Path, host: HookHost) -> i32 {
     if env::var("AGENT_SKIP_HOOKS").as_deref() == Ok("1") {
         return 0;
     }
-    let mut raw = String::new();
-    if io::stdin().read_to_string(&mut raw).is_err() || raw.trim().is_empty() {
-        return 0;
-    }
-    let claude_hook = is_claude_hook_payload(&raw);
     let config = match HarnessConfig::load(repo_root) {
         Ok(cfg) => cfg,
         Err(err) => {
+            let mut raw = String::new();
+            let _ = io::stdin().read_to_string(&mut raw);
             print_pre_tool_use_decision(
-                claude_hook,
+                host,
+                &raw,
                 HookDecision::Deny(format!(
                     "Invalid .github/harness.toml configuration (fail-closed): {err}"
                 )),
@@ -210,8 +269,27 @@ pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
     if hooks_skipped(&config) {
         return 0;
     }
-    if let Some(decision) = evaluate_pre_tool_payload(&raw, &config, git_remote_allowed(&config)) {
-        print_pre_tool_use_decision(claude_hook, decision);
+    let mut raw = String::new();
+    if io::stdin().read_to_string(&mut raw).is_err() || raw.trim().is_empty() {
+        if host == HookHost::Codex {
+            print_pre_tool_use_decision(
+                host,
+                &raw,
+                HookDecision::Deny("Missing Codex hook input.".to_string()),
+            );
+        }
+        return 0;
+    }
+    if host == HookHost::Codex {
+        if let Err(reason) = validate_codex_payload(&raw) {
+            print_pre_tool_use_decision(host, &raw, HookDecision::Deny(reason.to_string()));
+            return 0;
+        }
+    }
+    if let Some(decision) =
+        evaluate_pre_tool_payload_for_host(&raw, host, &config, git_remote_allowed(&config))
+    {
+        print_pre_tool_use_decision(host, &raw, decision);
     }
     0
 }
@@ -226,31 +304,108 @@ fn is_claude_hook_payload(raw_json: &str) -> bool {
         })
 }
 
-fn print_pre_tool_use_decision(claude_hook: bool, decision: HookDecision) {
+fn pre_tool_use_output(host: HookHost, raw: &str, decision: HookDecision) -> Value {
     let (permission_decision, reason) = match decision {
         HookDecision::Deny(reason) => ("deny", reason),
+        HookDecision::Ask(reason) if host == HookHost::Codex => (
+            "deny",
+            format!("Approval required. Codex PreToolUse does not support ask; obtain approval before retrying. {reason}"),
+        ),
         HookDecision::Ask(reason) => ("ask", reason),
     };
-    if claude_hook {
-        let out = ClaudePreToolUseDecisionOutput {
+    let nested = matches!(host, HookHost::Claude | HookHost::Codex)
+        || (host == HookHost::Auto && is_claude_hook_payload(raw));
+    if nested {
+        serde_json::to_value(ClaudePreToolUseDecisionOutput {
             hook_specific_output: ClaudeHookSpecificOutput {
                 hook_event_name: "PreToolUse",
                 permission_decision,
                 permission_decision_reason: reason,
             },
-        };
-        if let Ok(json) = serde_json::to_string(&out) {
-            println!("{json}");
-        }
+        })
+        .expect("hook decision is serializable")
     } else {
-        let out = PreToolUseDecisionOutput {
+        serde_json::to_value(PreToolUseDecisionOutput {
             permission_decision,
             permission_decision_reason: reason,
-        };
-        if let Ok(json) = serde_json::to_string(&out) {
-            println!("{json}");
-        }
+        })
+        .expect("hook decision is serializable")
     }
+}
+
+fn print_pre_tool_use_decision(host: HookHost, raw: &str, decision: HookDecision) {
+    println!("{}", pre_tool_use_output(host, raw, decision));
+}
+
+fn is_shell_tool(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "powershell"
+            | "pwsh"
+            | "bash"
+            | "sh"
+            | "cmd"
+            | "run_in_terminal"
+            | "terminal"
+            | "shell"
+            | "exec_command"
+            | "functions.exec_command"
+    )
+}
+
+fn validate_codex_payload(raw: &str) -> Result<(), &'static str> {
+    let payload: Value = serde_json::from_str(raw).map_err(|_| "Invalid Codex hook JSON.")?;
+    let obj = payload
+        .as_object()
+        .ok_or("Codex hook input must be an object.")?;
+    let name = obj
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or("Codex hook tool_name is missing.")?;
+    if is_shell_tool(name) {
+        let input = obj
+            .get("tool_input")
+            .and_then(Value::as_object)
+            .ok_or("Codex shell hook tool_input must be an object.")?;
+        if let (Some(command), Some(cmd)) = (input.get("command"), input.get("cmd")) {
+            if command != cmd {
+                return Err("Codex shell hook contains conflicting command fields.");
+            }
+        }
+        input
+            .get("command")
+            .or_else(|| input.get("cmd"))
+            .and_then(Value::as_str)
+            .filter(|command| !command.trim().is_empty())
+            .ok_or("Codex shell hook command is missing or invalid.")?;
+    }
+    Ok(())
+}
+
+pub fn evaluate_pre_tool_payload_for_host(
+    raw: &str,
+    host: HookHost,
+    config: &HarnessConfig,
+    allow_remote: bool,
+) -> Option<HookDecision> {
+    if host != HookHost::Codex {
+        return evaluate_pre_tool_payload(raw, config, allow_remote);
+    }
+    if let Err(reason) = validate_codex_payload(raw) {
+        return Some(HookDecision::Deny(reason.to_string()));
+    }
+    let payload: Value = serde_json::from_str(raw).ok()?;
+    let input = &payload["tool_input"];
+    let command = input.get("command").or_else(|| input.get("cmd"));
+    // Do not let legacy fields shadow the canonical Codex command.
+    let canonical = serde_json::json!({
+        "tool_name": payload["tool_name"],
+        "tool_input": {"command": command},
+    })
+    .to_string();
+    evaluate_pre_tool_payload(&canonical, config, allow_remote)
 }
 
 pub fn evaluate_pre_tool_payload(
@@ -269,18 +424,7 @@ pub fn evaluate_pre_tool_payload(
         .trim();
 
     if !tool_name.is_empty() {
-        let lower = tool_name.to_ascii_lowercase();
-        let is_shell = matches!(
-            lower.as_str(),
-            "powershell"
-                | "pwsh"
-                | "bash"
-                | "sh"
-                | "cmd"
-                | "run_in_terminal"
-                | "terminal"
-                | "shell"
-        );
+        let is_shell = is_shell_tool(tool_name);
         if !is_shell {
             return None;
         }
@@ -347,6 +491,7 @@ fn extract_command(obj: &serde_json::Map<String, Value>) -> Option<String> {
 
     obj.get("command")
         .or_else(|| obj.get("script"))
+        .or_else(|| obj.get("cmd"))
         .and_then(Value::as_str)
         .map(ToString::to_string)
 }
@@ -1032,6 +1177,149 @@ pub fn normalize_file_to_lf(path: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::config::{ApprovalRuleConfig, DenyRuleConfig};
+
+    #[test]
+    fn custom_skip_hooks_environment_is_honored() {
+        let mut cfg = HarnessConfig::default();
+        cfg.guardrails.skip_hooks_env = "AGENT_TEST_SKIP_CODEX_HOOKS".to_string();
+        std::env::set_var("AGENT_TEST_SKIP_CODEX_HOOKS", "1");
+
+        assert!(hooks_skipped(&cfg));
+
+        std::env::remove_var("AGENT_TEST_SKIP_CODEX_HOOKS");
+    }
+
+    #[test]
+    fn codex_shell_aliases_and_cmd_arguments_are_guarded() {
+        let cfg = HarnessConfig::default();
+        for name in ["Bash", "exec_command", "functions.exec_command"] {
+            for key in ["command", "cmd"] {
+                let raw = serde_json::json!({"tool_name": name, "tool_input": {key: "git push origin feature/example"}}).to_string();
+                assert!(matches!(
+                    evaluate_pre_tool_payload(&raw, &cfg, false),
+                    Some(HookDecision::Deny(_))
+                ));
+            }
+        }
+        let read = r#"{"tool_name":"Bash","tool_input":{"command":"git status --short"}}"#;
+        assert!(evaluate_pre_tool_payload(read, &cfg, false).is_none());
+        let non_shell = r#"{"tool_name":"mcp__files__read","tool_input":{"command":"git push"}}"#;
+        assert!(evaluate_pre_tool_payload(non_shell, &cfg, false).is_none());
+    }
+
+    #[test]
+    fn codex_canonical_command_cannot_be_shadowed_by_legacy_fields() {
+        let cfg = HarnessConfig::default();
+        for raw in [
+            r#"{"tool_name":"Bash","toolName":"read_file","tool_input":{"command":"git push"}}"#,
+            r#"{"tool_name":"Bash","toolArgs":{"command":"git status"},"tool_input":{"command":"git push"}}"#,
+            r#"{"tool_name":"exec_command","tool_input":{"cmd":"git push","script":"git status"}}"#,
+            r#"{"tool_name":"exec_command","tool_input":{"cmd":"git push","command":"git status"}}"#,
+        ] {
+            assert!(
+                matches!(
+                    evaluate_pre_tool_payload_for_host(raw, HookHost::Codex, &cfg, false),
+                    Some(HookDecision::Deny(_))
+                ),
+                "accepted {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn codex_deny_uses_the_documented_nested_envelope() {
+        let output =
+            pre_tool_use_output(HookHost::Codex, "{}", HookDecision::Deny("blocked".into()));
+        assert_eq!(
+            output,
+            serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "blocked"}})
+        );
+    }
+
+    #[test]
+    fn codex_ask_is_denied_instead_of_failing_open() {
+        let output = pre_tool_use_output(
+            HookHost::Codex,
+            "{}",
+            HookDecision::Ask("review command".into()),
+        );
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(output["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .contains("does not support ask"));
+        let copilot = pre_tool_use_output(
+            HookHost::Copilot,
+            "{}",
+            HookDecision::Ask("review command".into()),
+        );
+        assert_eq!(copilot["permissionDecision"], "ask");
+        assert!(copilot.get("hookSpecificOutput").is_none());
+    }
+
+    #[test]
+    fn explicit_host_does_not_guess_from_ambiguous_payload_fields() {
+        let raw = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push"}}"#;
+        let auto = pre_tool_use_output(HookHost::Auto, raw, HookDecision::Deny("blocked".into()));
+        assert!(auto.get("hookSpecificOutput").is_some());
+        let copilot =
+            pre_tool_use_output(HookHost::Copilot, raw, HookDecision::Deny("blocked".into()));
+        assert_eq!(copilot["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn codex_rejects_malformed_hook_input() {
+        for raw in [
+            "",
+            "not json",
+            "[]",
+            "{}",
+            r#"{"tool_name":"Bash"}"#,
+            r#"{"tool_name":"Bash","tool_input":{"command":42}}"#,
+        ] {
+            assert!(validate_codex_payload(raw).is_err(), "accepted {raw}");
+        }
+        for raw in [
+            r#"{"tool_name":"Bash","tool_input":{"command":""}}"#,
+            r#"{"tool_name":"Bash","tool_input":{"command":"   "}}"#,
+            r#"{"tool_name":" Bash ","tool_input":{"command":42}}"#,
+            r#"{"tool_name":"Bash","tool_input":"{\"command\":42}"}"#,
+        ] {
+            assert!(validate_codex_payload(raw).is_err(), "accepted {raw}");
+        }
+        assert!(validate_codex_payload(
+            r#"{"tool_name":" Bash ","tool_input":{"command":"git status"}}"#
+        )
+        .is_ok());
+        assert!(validate_codex_payload(
+            r#"{"tool_name":"Bash","tool_input":{"command":"git status"}}"#
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn startup_notes_are_bounded_and_do_not_add_context_lines() {
+        assert_eq!(startup_note("first\nsecond\tthird"), "first second third");
+        let note = "界".repeat(300);
+        let short = startup_note(&note);
+        assert_eq!(short.chars().count(), 143);
+        assert!(short.ends_with("..."));
+    }
+
+    #[test]
+    fn codex_session_context_is_nested_and_legacy_output_is_preserved() {
+        let codex = session_start_output(HookHost::Codex, "ready_tasks=T-001".into());
+        assert_eq!(codex["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        assert_eq!(
+            codex["hookSpecificOutput"]["additionalContext"],
+            "ready_tasks=T-001"
+        );
+        let legacy = session_start_output(HookHost::Auto, "ready_tasks=T-001".into());
+        assert_eq!(
+            legacy,
+            serde_json::json!({"additionalContext":"ready_tasks=T-001"})
+        );
+    }
 
     #[test]
     fn interactive_approval_is_opt_in_and_keeps_hard_denials() {

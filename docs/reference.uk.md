@@ -56,7 +56,7 @@ flowchart LR
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, блокування `destroy` і `apply -auto-approve` у `preToolUse`, ворота `terraform fmt`, `tflint`, `yamllint`, `trivy config`. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (цикли та шари), `verify-ts`, ворота `biome check`, `tsc --noEmit`, `depcruise`. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | Скіл `stitch-mockup-to-prd`, однофайловий HTML-стенд порівняння верстки (`onion-skin-template.html`) і `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity` і `.opencode/opencode.json`, що підключає project skills та файли інструкцій до `opencode`. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills та інструкцій OpenCode і `.codex/hooks.json` разом із `.agents/skills/` для хуків та project skills Codex. |
 | `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Якщо `!= 'en'` (наприклад, `uk`), вмикає `.github/instructions/documentation.instructions.md` (машинні правила англійською, документація для людей — мовою проєкту). |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні блокування у `$GIT_COMMON_DIR/agent-claims.json`. |
@@ -64,6 +64,8 @@ flowchart LR
 | `include_copilot_coauthor` | `bool` (`false`) | Немає | Записує `guardrails.include_copilot_coauthor` у `.github/harness.toml`; коли налаштування вимкнене, hook `commit-msg` видаляє точний trailer Copilot з нових комітів. |
 
 Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode; запускайте його з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті. Це не додає сумісності hooks або permissions OpenCode.
+
+Якщо `agent_targets` містить `codex`, `.codex/hooks.json` реєструє hooks `SessionStart` та `PreToolUse` для стартового контексту й підтримуваних команд оболонки. Скіли в `.agents/skills/` безпосередньо включають канонічні шаблони з `.github/skills/`, тому кожен скіл має одне джерело. Codex не підтримує інтерактивне рішення hook `ask`. Коли правило вимагає погодження, hook блокує команду й показує пояснення; інші клієнти зберігають власну поведінку запиту дозволу.
 
 ### Приклади пакетного виклику `copier` із термінала
 
@@ -122,8 +124,8 @@ agent-ctl plan sync [--check] [--from-index]
 ### Хуки, приватність та уроки (`hook`, `privacy`, `lesson`)
 
 ```text
-agent-ctl hook session-start
-agent-ctl hook pre-tool-use
+agent-ctl hook session-start [--host <HOST>]
+agent-ctl hook pre-tool-use [--host <HOST>]
 agent-ctl hook normalize-lf (--staged | --worktree)
 agent-ctl hook commit-msg <MESSAGE_FILE>
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
@@ -225,3 +227,9 @@ agent-ctl stitch ui-bench --reference <IMG> --candidate <IMG> --out <HTML> [--ti
 - `stitch extract` витягує з експорту Stitch рендери `screen.png`, окремі `.svg`, SVG-блоки з Markdown і Base64-іконки з `code.html`.
 - `stitch validate-svg` перевіряє коректність `<svg>`, наявність `viewBox` і відсутність шрифтозалежних тегів `<text>`.
 - `stitch ui-bench` збирає однофайловий HTML-стенд порівняння макета з реалізацією (*Onion Skin / Split Curtain / Difference*).
+
+### Налаштування Codex hooks
+
+Параметр `--host` приймає `auto`, `copilot`, `claude`, `codex` або `opencode`. Типове `auto` зберігає наявне визначення формату. `codex` явно задає вкладену відповідь і канонічний shell input; це не додає native hooks до OpenCode.
+
+Окремий `.codex/hooks.json` не потребує сусіднього config-файла. Авторизацію й моделі налаштовуйте на рівні користувача. Використовуйте відповідну збірку `agent-ctl`, а потім перегляньте й довірте hooks у Codex. Тести шаблону не замінюють перевірку цього кроку в клієнті.

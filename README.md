@@ -93,6 +93,8 @@ This is a native canvas for hosts that support Copilot SDK Extensions. OpenCode 
 
 With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. Start OpenCode at the repository root; tool-hook parity is not included.
 
+With `agent_targets=codex`, Copier writes `.codex/hooks.json` and exposes generated project skills in `.agents/skills/` from their canonical `.github/skills/` sources. The hook registers startup context and a shell command guardrail for supported Codex shell calls. Codex `PreToolUse` does not support `ask` decisions, so a command that needs approval is denied with guidance; other hosts keep their native approval behavior. Use a matching `agent-ctl` build and review/trust the hooks in Codex before using them.
+
 ### Optional: Gemma 4 E2B on an Intel Mac
 
 [Unsloth Studio](https://unsloth.ai/docs/new/studio/install) documents support for Intel Macs running macOS 12 or newer and runs GGUF models through llama.cpp without requiring a GPU. This is separate from Docker Model Runner. OpenCore Legacy Patcher on a specific Late 2013 Mac has not been tested here.

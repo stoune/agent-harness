@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$PATH:$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 
 if command -v agent-ctl >/dev/null 2>&1; then
   agent-ctl hook normalize-lf --staged
