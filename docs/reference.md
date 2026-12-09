@@ -134,6 +134,7 @@ agent-ctl hook session-start [--host <HOST>]
 agent-ctl hook pre-tool-use [--host <HOST>]
 agent-ctl hook normalize-lf (--staged | --worktree)
 agent-ctl hook commit-msg <MESSAGE_FILE>
+agent-ctl privacy --help
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
 agent-ctl lesson list
 agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
@@ -147,6 +148,8 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | `hook commit-msg` | Removes only the exact Copilot co-author trailer from a new commit message when `guardrails.include_copilot_coauthor = false`; leaves it unchanged when `true`. Other trailers and existing commit history are untouched. |
 | `privacy scan` | Heuristically checks tracked and non-ignored working-tree files, or staged Git blobs with `--staged`, for selected patterns such as `.env` files/references, local paths, private IPv4 addresses, and staged Git identities. It is not exhaustive credential detection or a substitute for review. Scan failures are reported explicitly. |
 | `lesson list` / `add` | Appends structured root-cause and regression-check entries to `docs/lessons.md`. |
+
+Content findings include the matching rule ID. After a scan reports findings, it suggests `agent-ctl privacy --help`. For a false positive, run that help command and ask the user to review the finding and its reason before adding an exception.
 
 #### Privacy Scan Suppression Markers
 

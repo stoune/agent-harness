@@ -118,6 +118,78 @@ fn run_ctl(dir: &Path, args: &[&str], stdin_data: Option<&str>) -> (i32, String,
     run_ctl_with_env(dir, args, stdin_data, &[])
 }
 
+#[test]
+fn privacy_help_explains_exceptions_without_a_repository() {
+    let dir = std::env::temp_dir().join(format!(
+        "agent-ctl-privacy-help-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&dir).unwrap();
+    for args in [
+        &["privacy", "--help"][..],
+        &["privacy", "scan", "--help"][..],
+    ] {
+        let (code, stdout, stderr) = run_ctl(&dir, args, None);
+        assert_eq!(code, 0, "stderr: {stderr}");
+        for expected in [
+            "privacy-scan: ignore-start --",
+            "privacy-scan: ignore-end",
+            "[[privacy.exceptions]]",
+            "secret-like-env-reference",
+            "local-absolute-user-path",
+            "private-network-address",
+            "possible-commit-author-or-private-email",
+            "joined with LF and no final LF",
+            "exactly once",
+            "--staged",
+        ] {
+            assert!(stdout.contains(expected), "missing {expected}");
+        }
+    }
+    fs::remove_dir(&dir).unwrap();
+}
+
+#[test]
+fn privacy_findings_identify_rules_and_point_to_help() {
+    let repo = TempRepo::new("privacy-help-findings");
+    let sample = sample_git_arguments();
+    let address = ["10", "20", "30", "40"].join(".");
+    let local_path = ["D:", "\\", "Users", "\\", "FixtureUser\\repo"].concat();
+    let env_line = [".", "env", " secret value"].concat();
+    fs::write(
+        repo.path.join("example.txt"),
+        format!("{sample}\nEndpoint {address}\nPath {local_path}\n{env_line}\n"),
+    )
+    .unwrap();
+    run_git(&repo.path, &["add", "example.txt"]);
+
+    for args in [
+        &["privacy", "scan"][..],
+        &["privacy", "scan", "--staged"][..],
+    ] {
+        let (code, _, stderr) = run_ctl(&repo.path, args, None);
+        assert_eq!(code, 1, "stderr: {stderr}");
+        assert!(stderr.contains(
+            "possible commit author or private email [possible-commit-author-or-private-email]"
+        ));
+        assert!(stderr.contains("private-network address [private-network-address]"));
+        assert!(stderr.contains("local absolute user path [local-absolute-user-path]"));
+        assert!(stderr.contains("[secret-like-env-reference]"));
+        assert!(stderr.contains("agent-ctl privacy --help"));
+        assert!(!stderr.contains(&sample));
+        assert!(!stderr.contains(&address));
+        assert!(!stderr.contains(&local_path));
+        assert!(!stderr.contains(&env_line));
+    }
+
+    fs::write(repo.path.join("example.txt"), "Reviewed clean content\n").unwrap();
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["privacy", "scan"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("no findings"));
+    assert!(!stderr.contains("agent-ctl privacy --help"));
+}
+
 fn run_ctl_with_env(
     dir: &Path,
     args: &[&str],

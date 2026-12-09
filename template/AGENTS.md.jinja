@@ -111,6 +111,7 @@ When a change transforms data or configuration, run an offline round-trip test w
 For a live or physical operation, record the baseline, change one value, verify the real read-back, and restore the baseline.
 Never report optimistic state, an echo, or an unanswered wait as completed confirmation.
 Before commit or publish, run `agent-ctl privacy scan --staged`.
+If a privacy scan reports a false positive, run `agent-ctl privacy --help`. Ask the user to review the finding and its reason before adding an exception.
 When the work reveals a repeatable mistake, record it with `agent-ctl lesson add`.
 
 {% if use_sharded_roadmap %}## 5. Scoped Instructions and Skills

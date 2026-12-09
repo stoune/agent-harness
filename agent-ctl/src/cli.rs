@@ -37,6 +37,63 @@ USAGE:
 OPTIONS:
   -h, --help       Print help
   -V, --version    Print version
+
+Run `agent-ctl privacy --help` for privacy scan and exception guidance.
+";
+
+const PRIVACY_HELP_TEXT: &str = "\
+USAGE:
+  agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
+
+The scan checks selected privacy patterns, not every credential. Review each
+finding; do not hide real sensitive data. Ask the user to review the fragment
+and reason before adding an exception.
+
+Without --staged, scan tracked and non-ignored worktree files. With --staged,
+scan Git index contents and effective Git identities. If the staged privacy
+configuration changes, its target files are also checked from the index.
+--approve-git-identities only approves the exact author and committer for this
+invocation; it requires --staged and does not suppress file findings.
+
+REGION MARKERS:
+For a format that supports comments, put each marker on its own comment line:
+  Start: # privacy-scan: ignore-start -- reviewed false positive
+  End:   # privacy-scan: ignore-end
+Use the format's comment syntax: #, //, --, ;, <!-- -->, or /* */.
+Plain standalone marker lines also work. JSON does not support comments.
+All content findings between markers are suppressed; keep regions minimal.
+Malformed or nested markers report a finding and disable marker suppression
+throughout that file.
+
+HASH EXCEPTIONS:
+When markers are unsuitable, add a reviewed entry to .github/harness.toml:
+  [[privacy.exceptions]]
+  path = \"scripts/example.ps1\"
+  rule = \"possible-commit-author-or-private-email\"
+  line_count = 1
+  sha256 = \"<replace-with-64-lowercase-hex-digits>\"
+  reason = \"Reviewed false positive\"
+
+Replace the example fields. Use an exact repository-relative path with forward
+slashes, not a glob. line_count must be 1..100 and reason must be nonempty.
+Choose the rule ID shown in the finding:
+  secret-like-env-reference
+  local-absolute-user-path
+  private-network-address
+  possible-commit-author-or-private-email
+The first ID corresponds to the secret-like environment-reference finding.
+The other IDs match their human-readable finding labels.
+
+Compute SHA-256 over the exact UTF-8 bytes of the selected adjacent lines,
+joined with LF and no final LF. CRLF is normalized to LF; other whitespace
+is preserved. For example, UTF-8 \"hello\" without a newline hashes to
+2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824.
+The window must occur exactly once. A changed or ambiguous
+window produces a finding instead of suppression. Other rules still apply.
+The hash does not anonymize the fragment; never put secrets in an exception.
+Neither mechanism suppresses file-level environment-file or Git identity checks.
+Run the worktree scan after changes, then stage the relevant files and repeat
+the scan with --staged.
 ";
 
 pub fn run_from_args<I, S>(args_iter: I) -> i32
@@ -546,7 +603,7 @@ fn dispatch_lesson(args: &[String]) -> i32 {
 
 fn dispatch_privacy(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
-        print!("{HELP_TEXT}");
+        print!("{PRIVACY_HELP_TEXT}");
         return 0;
     }
     if args[0] != "scan" {
@@ -570,7 +627,7 @@ fn dispatch_privacy(args: &[String]) -> i32 {
                 index += 1;
             }
             "-h" | "--help" => {
-                print!("{HELP_TEXT}");
+                print!("{PRIVACY_HELP_TEXT}");
                 return 0;
             }
             other => {

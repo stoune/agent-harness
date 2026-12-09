@@ -599,7 +599,11 @@ fn scan_text(
                 suppressed += 1;
                 continue;
             }
-            findings.push(format!("{relative_path}:{}: {label}", index + 1));
+            findings.push(format!(
+                "{relative_path}:{}: {label} [{}]",
+                index + 1,
+                rule.id()
+            ));
         }
     }
     suppressed
@@ -901,6 +905,7 @@ pub fn privacy_scan(repo_root: &Path, staged: bool, approved_identity: Option<&s
             "Privacy pre-publish scan failed: {} finding(s). Ask the user before publish or commit.",
             findings.len()
         );
+        eprintln!("For reviewed false positives, see: agent-ctl privacy --help");
         1
     }
 }

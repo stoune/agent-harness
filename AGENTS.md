@@ -23,6 +23,8 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 | Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. Ask before replacing names, paths, emails, author metadata, secrets, or private addresses. |
 | Template isolation | Keep non-Python target profiles in `template/` free of `.py`, `pyproject.toml`, `ruff`, and `.venv` artifacts. |
 
+If a privacy scan reports a false positive, run `agent-ctl privacy --help`. Ask the user to review the finding and its reason before adding an exception.
+
 ## Local Feature Integration
 
 - When closing a feature for integration, identify its target branch and feature branch.

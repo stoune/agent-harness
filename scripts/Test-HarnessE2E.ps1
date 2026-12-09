@@ -164,6 +164,7 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileADir '.github\skills\learn-init'))) 'Profile A standard mode must not generate learning skills'
     Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\learning'))) 'Profile A standard mode must not generate learning curricula'
     $standardAgents = Get-Content -Raw (Join-Path $ProfileADir 'AGENTS.md')
+    Assert-True ($standardAgents.Contains('agent-ctl privacy --help')) 'Profile A missing privacy exception guidance'
     $documentationA = Get-Content -Raw (Join-Path $ProfileADir '.github\instructions\documentation.instructions.md')
     Assert-True ($standardAgents.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile A missing chat readability guidance'
     Assert-True ($documentationA.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile A missing documentation readability guidance'

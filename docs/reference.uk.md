@@ -130,6 +130,7 @@ agent-ctl hook session-start [--host <HOST>]
 agent-ctl hook pre-tool-use [--host <HOST>]
 agent-ctl hook normalize-lf (--staged | --worktree)
 agent-ctl hook commit-msg <MESSAGE_FILE>
+agent-ctl privacy --help
 agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
 agent-ctl lesson list
 agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
@@ -143,6 +144,8 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | `hook commit-msg` | Коли `guardrails.include_copilot_coauthor = false`, видаляє з нового повідомлення коміту лише точний trailer Copilot; при `true` не змінює повідомлення. Інші trailers та наявна історія комітів залишаються без змін. |
 | `privacy scan` | Евристично перевіряє відстежувані та неігноровані файли робочого дерева або Git-об’єкти індексу з `--staged` на вибрані шаблони, як-от файли/згадки `.env`, локальні шляхи, приватні IPv4-адреси та staged Git-ідентичності. Це не вичерпний пошук секретів і не заміна перевірки коду. Про помилки сканування повідомляється явно. |
 | `lesson list` / `add` | Веде структурований список нетривіальних помилок і регресійних перевірок у `docs/lessons.md`. |
+
+До знахідок у вмісті додається ID відповідного правила. Якщо сканер повідомляє про знахідки, він також пропонує запустити `agent-ctl privacy --help`. У разі хибного спрацювання запустіть цю команду довідки та попросіть користувача перевірити знахідку й причину перед додаванням винятку.
 
 #### Маркери придушення знахідок приватності
 
