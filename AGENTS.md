@@ -15,6 +15,17 @@ Modular Agentic Development Harness (`Copier` template + native Rust `agent-ctl`
 | Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. |
 | Template isolation | Keep non-Python target profiles in `template/` free of `.py`, `pyproject.toml`, `ruff`, and `.venv` artifacts. |
 
+## Communication and Documentation
+
+- Respond in the user's language unless asked otherwise.
+- Write for a developer who may not know the project's terminology.
+- Start substantial explanations with the purpose and practical result.
+- Explain unfamiliar terms and acronyms on first use. Add a short example when it helps.
+- Distinguish implemented behavior, verified facts, assumptions, and proposals.
+- Preserve exact commands, identifiers, errors, and important limitations.
+- Keep simple answers concise. Adapt depth to the reader and request.
+- Apply these rules to human-facing documents and session reports. Keep machine-facing instructions concise and precise.
+
 ## 2. Simplified Planning Workflow (`lite` Mode — No `PRD / RFC / ADR` Split)
 
 Do not split work in this repository into separate `PRD`, `RFC`, or `ADR` documents.
