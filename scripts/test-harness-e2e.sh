@@ -195,6 +195,9 @@ git -C "$PROF_A" config user.email "e2e@example.invalid"
 )
 
 [ -f "$PROF_A/.github/instructions/documentation.instructions.md" ] || fail "missing documentation.instructions.md"
+grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_A/AGENTS.md" || fail "Profile A missing chat readability guidance"
+grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_A/.github/instructions/documentation.instructions.md" || fail "Profile A missing documentation readability guidance"
+grep -Fq 'Structural STE-UA' "$PROF_A/.github/instructions/documentation.instructions.md" || fail "Profile A missing Ukrainian structural guidance"
 [ -f "$PROF_A/.github/instructions/kotlin.instructions.md" ] || fail "missing kotlin.instructions.md"
 [ -f "$PROF_A/.githooks/commit-msg" ] || fail "missing commit-msg hook"
 [ -f "$PROF_A/CLAUDE.md" ] || fail "missing CLAUDE.md for all agent targets"
@@ -317,6 +320,10 @@ git -C "$PROF_B" config user.email "e2e@example.invalid"
 )
 
 grep -Fq 'include_copilot_coauthor = false' "$PROF_B/.github/harness.toml" || fail "Profile B should default the co-author setting to disabled"
+[ -f "$PROF_B/.github/instructions/documentation.instructions.md" ] || fail "Profile B missing English documentation guidance"
+grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_B/AGENTS.md" || fail "Profile B missing chat readability guidance"
+grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_B/.github/instructions/documentation.instructions.md" || fail "Profile B missing English documentation readability guidance"
+grep -Fq 'Structural Technical Prose (`en`)' "$PROF_B/.github/instructions/documentation.instructions.md" || fail "Profile B missing English structural guidance"
 [ -f "$PROF_B/.githooks/commit-msg" ] || fail "Profile B missing commit-msg hook"
 [ ! -e "$PROF_B/CLAUDE.md" ] || fail "unexpected CLAUDE.md for default agent target"
 [ ! -e "$PROF_B/.claude/settings.json" ] || fail "unexpected Claude settings for default agent target"

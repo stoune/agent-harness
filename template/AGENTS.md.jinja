@@ -27,6 +27,17 @@
 {% endif %}{% if docs_language != 'en' %}| Documentation language | Write human-facing docs (`README.md`, `docs/**/*.md`) in `{{ docs_language }}` per `.github/instructions/documentation.instructions.md`; keep machine instructions in English. |
 {% endif %}{% if stack_iac %}| IaC safety | Never run `terraform destroy` or `terraform apply -auto-approve` from agent sessions. |
 {% endif %}
+## Communication and Documentation
+
+- Respond in the user's language unless the configured chat language or user request says otherwise.
+- Write for a developer who may not know the project's terminology.
+- Start substantial explanations with the purpose and practical result.
+- Explain unfamiliar terms and acronyms on first use. Add a short example when it helps.
+- Distinguish implemented behavior, verified facts, assumptions, and proposals.
+- Preserve exact commands, identifiers, errors, and important limitations.
+- Keep simple answers concise. Adapt depth to the reader and request.
+- Apply these rules to human-facing documents and session reports. Keep machine-facing instructions concise and precise.
+
 {% if workflow_mode == 'learn' %}## 2. Learning Workflow (`learn` Mode)
 
 - Teach the learner to solve the task. Do not silently complete learner exercises or claim understanding on their behalf.
@@ -102,8 +113,8 @@ When the work reveals a repeatable mistake, record it with `agent-ctl lesson add
 | Technical decision log | `docs/decisions.md` |
 {% else %}| Feature / RFC breakdown | `.github/skills/prd-to-rfc/SKILL.md` |
 {% endif %}{% if include_starter_examples %}| Agent quickstart & sample prompts | `docs/QUICKSTART-AGENT.md` |
-{% endif %}{% if docs_language != 'en' %}| Human-facing docs (`{{ docs_language }}`) | `.github/instructions/documentation.instructions.md` |
-{% endif %}{% if stack_kotlin != 'none' %}| Kotlin (`{{ stack_kotlin }}`) rules | `.github/instructions/kotlin.instructions.md` |
+{% endif %}| Human-facing docs (`{{ docs_language }}`) | `.github/instructions/documentation.instructions.md` |
+{% if stack_kotlin != 'none' %}| Kotlin (`{{ stack_kotlin }}`) rules | `.github/instructions/kotlin.instructions.md` |
 | Kotlin verification | `.github/skills/verify-kotlin/SKILL.md` |
 {% endif %}{% if stack_rust %}| Rust rules | `.github/instructions/rust.instructions.md` |
 | Rust verification | `.github/skills/verify-rust/SKILL.md` |

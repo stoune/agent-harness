@@ -11,13 +11,26 @@ applyTo: "README*.md,docs/**/*.md"
 | **Layer A — Machine-Facing** | `AGENTS.md`, `.copilot/copilot-instructions.md`, `.github/copilot-instructions.md`, `.github/instructions/*.md`, `.github/agents/*.agent.md`, agent skills, code, schemas, configuration, CLI output and logs, commit messages | **100% English** (`~80% ASD-STE100 Part 1`) for concise, precise instructions to agents and tools. |
 | **Layer B — Human-Facing Docs** | `README.md`, `docs/**/*.md` (prose bodies; keep YAML frontmatter keys in English) | **`{{ docs_language }}`** following the 5 structural technical prose rules below. |
 
+## Readability
+
+- Identify the intended reader. If unspecified, assume a developer unfamiliar with the project.
+- Start substantial documents with their purpose and practical result.
+- Explain unfamiliar terms and acronyms on first use.
+- If an example helps, give one short example.
+- Distinguish implemented behavior, verified facts, assumptions, and proposals.
+- Preserve exact commands, identifiers, error messages, and important limitations.
+- Before finishing, check that the reader can understand what to do and why.
+
+For example, write "Compare the current value with the expected value before updating it."
+Avoid unexplained shorthand such as "Use CAS" when the reader may not know it.
+
 ## {% if docs_language.lower().startswith('uk') %}Structural STE-UA (Структурна технічна проза){% else %}Structural Technical Prose (`{{ docs_language }}`){% endif %}
 
 Apply these 5 structural rules across all human-facing `{{ docs_language }}` documentation (without artificial vocabulary restrictions):
 
-{% if docs_language.lower().startswith('uk') %}1. **Active verbs over verbal nouns (без канцеляриту):** Prefer active subject-verb-object clauses (*«Шлюз відхиляє запит і повертає `403`»* instead of *«Здійснюється відхилення запиту та повернення коду помилки»*).
+{% if docs_language.lower().startswith('uk') %}1. **Active verbs over verbal nouns (без канцеляриту):** Prefer active subject-verb-object clauses (*"Шлюз відхиляє запит і повертає `403`"* instead of *"Здійснюється відхилення запиту та повернення коду помилки"*).
 2. **Sentence length and atomicity:** Limit one sentence to one requirement, action, or security invariant (target `<= 20` words for operator steps, `<= 25` words for architectural descriptions).
-3. **Explicit conditional rules:** Write admission, routing, validation, and failure rules strictly as *«Якщо `<умова>`, `<компонент>` `<дія>`»* (for example: *«Якщо зовнішній сервіс не відповідає за `2 с`, клієнт повертає помилку таймауту»*).
+3. **Explicit conditional rules:** Write admission, routing, validation, and failure rules strictly as *"Якщо `<умова>`, `<компонент>` `<дія>`"* (for example: *"Якщо зовнішній сервіс не відповідає за `2 с`, клієнт повертає помилку таймауту"*).
 {% else %}1. **Active verbs over nominalizations:** Prefer direct `<actor> <active verb> <object>` clauses over passive or verbal-noun constructions.
 2. **Sentence length and atomicity:** Limit one sentence to one requirement, action, or security invariant (target `<= 20` words for operator steps, `<= 25` words for architectural descriptions).
 3. **Explicit conditional rules:** Write admission, routing, validation, and failure rules strictly in the target-language equivalent of *“If `<condition>`, `<component>` `<action>`”*.

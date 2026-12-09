@@ -113,6 +113,10 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileADir '.github\skills\learn-init'))) 'Profile A standard mode must not generate learning skills'
     Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\learning'))) 'Profile A standard mode must not generate learning curricula'
     $standardAgents = Get-Content -Raw (Join-Path $ProfileADir 'AGENTS.md')
+    $documentationA = Get-Content -Raw (Join-Path $ProfileADir '.github\instructions\documentation.instructions.md')
+    Assert-True ($standardAgents.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile A missing chat readability guidance'
+    Assert-True ($documentationA.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile A missing documentation readability guidance'
+    Assert-True ($documentationA.Contains('Structural STE-UA')) 'Profile A missing Ukrainian structural guidance'
     Assert-True ($standardAgents.Contains('Planning Workflow (`standard` Mode)')) 'Profile A standard workflow changed unexpectedly'
     Assert-True ($standardAgents.Contains('include_copilot_coauthor')) 'Profile A should document the co-author setting'
     Assert-True ($standardAgents.Contains('Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>')) 'Profile A should specify the exact co-author trailer'
@@ -269,7 +273,10 @@ try {
     Assert-True (-not $liteAgents.Contains('Learning Workflow')) 'Profile B lite workflow contains tutor instructions'
     Assert-True ((Get-Content -Raw (Join-Path $ProfileBDir 'docs\decisions.md')).Contains('cargo-deny')) 'docs/decisions.md should include stack-tailored Rust decision example'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.github\skills\prd-to-rfc'))) 'Profile B (lite mode) should not generate prd-to-rfc skill'
-    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.github\instructions\documentation.instructions.md'))) 'Profile B (docs_language=en) should not generate documentation.instructions.md'
+    $documentationB = Get-Content -Raw (Join-Path $ProfileBDir '.github\instructions\documentation.instructions.md')
+    Assert-True ($liteAgents.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile B missing chat readability guidance'
+    Assert-True ($documentationB.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile B missing English documentation readability guidance'
+    Assert-True ($documentationB.Contains('Structural Technical Prose (`en`)')) 'Profile B missing English structural guidance'
 
     # Verify `agent-ctl plan new` scaffolds sequential T-002 card and syncs roadmap.
     Push-Location $ProfileBDir

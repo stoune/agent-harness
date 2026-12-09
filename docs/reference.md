@@ -57,7 +57,7 @@ flowchart LR
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (cycles & layers), `verify-ts`, `biome check`, `tsc --noEmit`, `depcruise` gates. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | `stitch-mockup-to-prd` skill, zero-dependency HTML comparison bench (`onion-skin-template.html`), and `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
 | `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, and `.opencode/opencode.json` to expose project skills and instruction files to `opencode`. |
-| `docs_language` | `str` (`en`) | Localized `README.md` / `docs/` | When `!= 'en'` (e.g. `uk`), adds `.github/instructions/documentation.instructions.md` (machine rules in English, human docs in `docs_language`). |
+| `docs_language` | `str` (`en`) | Localized `README.md` / `docs/` | Generates `.github/instructions/documentation.instructions.md` for all languages. Rules are in English; human docs use `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Optional | Interactive agent chat language (`inherit`, `en`, `uk`, etc.). |
 | `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + untracked claims in `$GIT_COMMON_DIR/agent-claims.json`. |
 | `protected_branches` | `str` (`main, master`) | Default branches | Branches guarded by `preToolUse` against direct switches and force mutations. |

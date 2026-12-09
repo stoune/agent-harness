@@ -57,7 +57,7 @@ flowchart LR
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (цикли та шари), `verify-ts`, ворота `biome check`, `tsc --noEmit`, `depcruise`. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | Скіл `stitch-mockup-to-prd`, однофайловий HTML-стенд порівняння верстки (`onion-skin-template.html`) і `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
 | `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity` і `.opencode/opencode.json`, що підключає project skills та файли інструкцій до `opencode`. |
-| `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Якщо `!= 'en'` (наприклад, `uk`), вмикає `.github/instructions/documentation.instructions.md` (машинні правила англійською, документація для людей — мовою проєкту). |
+| `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Для всіх мов створює `.github/instructions/documentation.instructions.md`. Правила — англійською, документація для людей — мовою `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні блокування у `$GIT_COMMON_DIR/agent-claims.json`. |
 | `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
