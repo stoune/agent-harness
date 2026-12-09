@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { renderPage } from "./page.mjs";
 import { listTasks, TaskStoreError, updateTaskStatus } from "./tasks.mjs";
 
 async function createWorkspace(t) {
@@ -29,6 +30,18 @@ summary: A task for testing.
 Keep this body unchanged.
 `;
 }
+
+test("renders global status filters and hides completed tasks by default", () => {
+    const page = renderPage();
+
+    assert.match(page, /<select id="status-filter">/);
+    assert.match(page, /<option value="">Усі статуси<\/option>/);
+    assert.match(page, /<input id="hide-completed" type="checkbox" checked>/);
+    assert.match(page, /task\.status === selectedStatus/);
+    assert.match(page, /!hideCompleted\.checked \|\| task\.status !== "done"/);
+    assert.match(page, /statusFilter\.addEventListener\("change", renderTasks\)/);
+    assert.match(page, /hideCompleted\.addEventListener\("change", renderTasks\)/);
+});
 
 test("lists task cards and atomically updates only frontmatter status fields", async (t) => {
     const { root, taskDirectory } = await createWorkspace(t);

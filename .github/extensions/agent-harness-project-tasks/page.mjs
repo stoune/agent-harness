@@ -15,6 +15,8 @@ export function renderPage() {
     label { font-weight: 600; }
     input, select, button { font: inherit; }
     input, select { padding: .45rem .55rem; color: CanvasText; background: Canvas; border: 1px solid GrayText; border-radius: .35rem; }
+    .checkbox-filter { display: inline-flex; align-items: center; gap: .35rem; }
+    .checkbox-filter input { margin: 0; }
     button { padding: .45rem .75rem; color: ButtonText; background: ButtonFace; border: 1px solid GrayText; border-radius: .35rem; cursor: pointer; }
     button:disabled { cursor: wait; opacity: .65; }
     :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
@@ -39,6 +41,14 @@ export function renderPage() {
     <div class="toolbar">
       <label for="filter">Фільтр завдань</label>
       <input id="filter" type="search" autocomplete="off" placeholder="ID, назва або опис">
+      <label for="status-filter">Статус</label>
+      <select id="status-filter">
+        <option value="">Усі статуси</option>
+      </select>
+      <label class="checkbox-filter" for="hide-completed">
+        <input id="hide-completed" type="checkbox" checked>
+        Приховувати завершені
+      </label>
       <span id="count"></span>
     </div>
     <p id="message" role="status" aria-live="polite" aria-atomic="true">Завантаження завдань…</p>
@@ -59,6 +69,15 @@ export function renderPage() {
     const message = document.querySelector("#message");
     const count = document.querySelector("#count");
     const filter = document.querySelector("#filter");
+    const statusFilter = document.querySelector("#status-filter");
+    const hideCompleted = document.querySelector("#hide-completed");
+
+    for (const [value, text] of Object.entries(statusLabels)) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      statusFilter.append(option);
+    }
 
     function showMessage(text, isError = false) {
       message.textContent = text;
@@ -142,15 +161,18 @@ export function renderPage() {
 
     function renderTasks() {
       const query = filter.value.trim().toLocaleLowerCase();
+      const selectedStatus = statusFilter.value;
       const visible = [...tasks.values()].filter((task) =>
-        [task.id, task.title, task.summary].some((value) => value.toLocaleLowerCase().includes(query))
+        (!selectedStatus || task.status === selectedStatus)
+        && (!hideCompleted.checked || task.status !== "done")
+        && [task.id, task.title, task.summary].some((value) => value.toLocaleLowerCase().includes(query))
       );
       taskList.replaceChildren();
       count.textContent = visible.length + " з " + tasks.size + " завдань";
       if (!visible.length) {
         const empty = document.createElement("p");
         empty.className = "empty";
-        empty.textContent = tasks.size ? "За цим фільтром завдань немає." : "У docs/tasks/ ще немає карток.";
+        empty.textContent = tasks.size ? "За вибраними фільтрами завдань немає." : "У docs/tasks/ ще немає карток.";
         taskList.append(empty);
         return;
       }
@@ -172,6 +194,8 @@ export function renderPage() {
 
     document.querySelector("#refresh").addEventListener("click", refreshTasks);
     filter.addEventListener("input", renderTasks);
+    statusFilter.addEventListener("change", renderTasks);
+    hideCompleted.addEventListener("change", renderTasks);
     refreshTasks();
   </script>
 </body>
