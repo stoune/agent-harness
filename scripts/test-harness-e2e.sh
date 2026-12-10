@@ -600,7 +600,8 @@ for topic in "## Git:" "## Docker:" "## C:" "## Python:" "## Rust:" "## Zig:"; d
 done
 grep -q "Learning Workflow" "$PROF_LEARN/AGENTS.md" || fail "Learn profile missing tutor instructions"
 grep -q "Fast Preflight Gates" "$PROF_LEARN/AGENTS.md" || fail "Learn profile missing shared fast-gate instructions"
-(cd "$PROF_LEARN" && ./scripts/fast-gates.sh)
+chmod 0644 "$PROF_LEARN/scripts/fast-gates.sh"
+(cd "$PROF_LEARN" && sh ./scripts/fast-gates.sh)
 
 # 5. Verify Learn mode generates only explicitly selected courses.
 PROF_LEARN_PY="$TMP_ROOT/learning-python-zig"
@@ -658,7 +659,8 @@ DENY_PKILL="$(cd "$PROF_B" && printf '%s' '{"toolName":"bash","toolArgs":{"comma
 echo "$DENY_PKILL" | grep -q '"permissionDecision":"deny"' || fail "failed to block pkill"
 
 printf '\n## Local POSIX Note\n- Custom gateway port 9443.\n' >> "$PROF_B/AGENTS.md"
-(cd "$PROF_B" && ./scripts/fast-gates.sh)
+chmod 0644 "$PROF_B/scripts/fast-gates.sh"
+(cd "$PROF_B" && sh ./scripts/fast-gates.sh)
 git -C "$PROF_B" add .
 git -C "$PROF_B" commit -q -m "chore: bootstrap Prof B"
 
