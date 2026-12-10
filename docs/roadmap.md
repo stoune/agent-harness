@@ -28,4 +28,5 @@
 | [`T-018`](./tasks/T-018.md) | `P1` | `done` (2026-12-09) | — | **Use linear feature integration and safe branch cleanup** — Use linear feature integration and safe branch cleanup |
 | [`T-019`](./tasks/T-019.md) | `P1` | `done` (2026-12-09) | — | **Add task status filters to project board** — Add task status filters to project board |
 | [`T-021`](./tasks/T-021.md) | `P1` | `done` (2026-12-09) | — | **Make privacy exceptions discoverable** — Make privacy exceptions discoverable |
+| [`T-022`](./tasks/T-022.md) | `P1` | `done` (2026-12-09) | — | **Unify agent-ctl help** — Unify agent-ctl help |
 <!-- END GENERATED TASKS -->

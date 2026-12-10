@@ -110,6 +110,19 @@ copier update --trust --defaults -d stack_iac=true
 
 ## 3. `agent-ctl` Command Reference
 
+### Navigational Help
+
+The root `agent-ctl --help` shows the available command groups: `plan`, `hook`, `privacy`, `lesson`, and `stitch`. Use `-h` or `--help` at the root, after a group, or after a subcommand to display its help.
+
+```text
+agent-ctl --help
+agent-ctl plan --help
+agent-ctl plan status --help
+```
+
+Help exits with status `0`, does not depend on a Git repository or configuration, and has no side effects. For command examples, see [plan](#agent-ctl-plan-examples), [hook, privacy, and lesson](#agent-ctl-hook-privacy-lesson-examples), and [stitch](#agent-ctl-stitch-examples) below.
+
+<a id="agent-ctl-plan-examples"></a>
 ### Tasks & Parallel Roadmap (`plan`)
 
 ```text
@@ -127,6 +140,7 @@ agent-ctl plan sync [--check] [--from-index]
 - `.githooks/pre-commit` runs `plan sync --from-index` and `plan validate` automatically when task cards or the index are staged.
 - `.githooks/pre-push` allows only `main`, `feature/*`, and `bug/*` refs as both the local source and remote destination. It rejects tags, deletions, and refs such as `refs/agents/*`. This client-side check can be bypassed with `git push --no-verify` or by disabling hooks; use server-side rules for enforcement that clients cannot bypass.
 
+<a id="agent-ctl-hook-privacy-lesson-examples"></a>
 ### Guardrail Hooks, Privacy, and Lessons (`hook`, `privacy`, `lesson`)
 
 ```text
@@ -225,6 +239,7 @@ Set `guardrails.interactive_approval = true` to emit a native `ask` decision ins
 
 The generated pre-commit hook optionally reads `AGENT_APPROVED_GIT_IDENTITIES` and forwards its value as one argument. Matching repository-local identities do not need approval. For other identities, set the variable to the exact author-and-committer value for one approved commit; if it is unset or empty, the hook blocks on an identity finding. Prefer command-scoped environment assignment (for example, POSIX: `AGENT_APPROVED_GIT_IDENTITIES='Author: ...; Committer: ...' git commit`). If you set or export it persistently, clear it immediately after that commit (`unset AGENT_APPROVED_GIT_IDENTITIES` in POSIX; `Remove-Item Env:\AGENT_APPROVED_GIT_IDENTITIES` in PowerShell).
 
+<a id="agent-ctl-stitch-examples"></a>
 ### Stitch Mockup & UI Utilities (`stitch`)
 
 ```text

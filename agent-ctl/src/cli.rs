@@ -7,39 +7,11 @@ use crate::privacy;
 use crate::stitch;
 use std::env;
 
+mod help;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const HELP_TEXT: &str = "\
-agent-ctl — Fast native CLI for parallel agentic roadmaps and IDE/Git guardrails
-
-USAGE:
-  agent-ctl plan new <TITLE> [--id <ID>] [--priority <P0..P3|independent>] [--status <STATUS>] [--depends-on <ID,ID>] [--plan <NAME>] [--summary <TEXT>] [--sync]
-  agent-ctl plan status [--plan <NAME>] [--ready]
-  agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
-  agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
-  agent-ctl plan release <TASK_ID> [--force]
-  agent-ctl plan validate
-  agent-ctl plan sync [--check] [--from-index]
-
-  agent-ctl hook session-start [--host <auto|copilot|claude|codex|opencode>]
-  agent-ctl hook pre-tool-use [--host <auto|copilot|claude|codex|opencode>]
-  agent-ctl hook commit-msg <MESSAGE_FILE>
-  agent-ctl hook normalize-lf (--staged | --worktree)
-
-  agent-ctl lesson list
-  agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test <TEXT>
-  agent-ctl privacy scan [--staged] [--approve-git-identities <AUTHOR_AND_COMMITTER>]
-
-  agent-ctl stitch extract <EXTRACTED_DIR> [--out <OUT_DIR>]
-  agent-ctl stitch validate-svg <SVG_FILE_OR_DIR>
-  agent-ctl stitch ui-bench --reference <IMG> --candidate <IMG> --out <HTML> [--title <TEXT>]
-
-OPTIONS:
-  -h, --help       Print help
-  -V, --version    Print version
-
-Run `agent-ctl privacy --help` for privacy scan and exception guidance.
-";
+const HELP_TEXT: &str = help::ROOT;
 
 const PRIVACY_HELP_TEXT: &str = "\
 USAGE:
@@ -104,6 +76,11 @@ where
     let args: Vec<String> = args_iter.into_iter().map(Into::into).collect();
     if args.len() <= 1 {
         print!("{HELP_TEXT}");
+        return 0;
+    }
+
+    if let Some(text) = help::resolve(&args[1..]) {
+        print!("{text}");
         return 0;
     }
 

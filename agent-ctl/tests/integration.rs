@@ -150,6 +150,235 @@ fn privacy_help_explains_exceptions_without_a_repository() {
     fs::remove_dir(&dir).unwrap();
 }
 
+fn snapshot_tree(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    fn visit(root: &Path, current: &Path, snapshot: &mut Vec<(PathBuf, Option<Vec<u8>>)>) {
+        let mut entries: Vec<_> = fs::read_dir(current).unwrap().map(Result::unwrap).collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let relative = path.strip_prefix(root).unwrap().to_path_buf();
+            let file_type = entry.file_type().unwrap();
+            if file_type.is_dir() {
+                snapshot.push((relative, None));
+                visit(root, &path, snapshot);
+            } else if file_type.is_file() {
+                snapshot.push((relative, Some(fs::read(path).unwrap())));
+            } else {
+                snapshot.push((relative, None));
+            }
+        }
+    }
+
+    let mut snapshot = Vec::new();
+    visit(root, root, &mut snapshot);
+    snapshot
+}
+
+fn seed_help_workspace(dir: &Path, invalid_config: bool) {
+    fs::create_dir_all(dir.join("docs")).unwrap();
+    fs::write(dir.join("docs").join("lessons.md"), [0xff, 0xfe]).unwrap();
+    let trailer = [
+        "Co-authored-by: Copilot <223556219+Copilot",
+        "@",
+        "users.noreply.github.com>",
+    ]
+    .concat();
+    fs::write(dir.join("--help"), format!("Commit summary\n\n{trailer}\n")).unwrap();
+    if invalid_config {
+        fs::create_dir_all(dir.join(".github")).unwrap();
+        fs::write(dir.join(".github").join("harness.toml"), "not = [valid").unwrap();
+    }
+}
+
+fn assert_help(dir: &Path, command: &[&str], flag: &str, expected: &[&str]) {
+    let mut args = command.to_vec();
+    args.push(flag);
+    let (code, stdout, stderr) = run_ctl(dir, &args, None);
+    assert_eq!(
+        code, 0,
+        "{command:?} {flag} failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    let output = format!("{stdout}\n{stderr}").to_lowercase();
+    assert!(output.contains("usage"), "{command:?} {flag}: {output}");
+    for token in expected {
+        assert!(
+            output.contains(&token.to_lowercase()),
+            "{command:?} {flag} help is missing {token:?}:\n{output}"
+        );
+    }
+}
+
+fn assert_root_help_is_navigational(dir: &Path, flag: &str) {
+    let (code, stdout, stderr) = run_ctl(dir, &[flag], None);
+    assert_eq!(code, 0, "root {flag} failed: {stderr}");
+    let output = format!("{stdout}\n{stderr}").to_lowercase();
+    let groups = ["plan", "hook", "privacy", "lesson", "stitch"];
+    for group in groups {
+        assert!(
+            output.contains(group),
+            "root help is missing {group}:\n{output}"
+        );
+    }
+    assert!(
+        output.contains("agent-ctl group --help"),
+        "root help must explain how to open group help:\n{output}"
+    );
+}
+
+fn assert_help_contract(dir: &Path) {
+    assert_root_help_is_navigational(dir, "-h");
+    assert_root_help_is_navigational(dir, "--help");
+
+    let group_cases: &[(&[&str], &[&str])] = &[
+        (&["plan"], &["plan", "new", "status"]),
+        (&["hook"], &["hook", "session-start", "pre-tool-use"]),
+        (&["privacy"], &["privacy", "scan", "--staged"]),
+        (&["lesson"], &["lesson", "list", "add"]),
+        (&["stitch"], &["stitch", "extract", "validate-svg"]),
+    ];
+    let command_cases: &[(&[&str], &[&str])] = &[
+        (&["plan", "new"], &["plan", "new", "--priority"]),
+        (&["plan", "status"], &["plan", "status", "--ready"]),
+        (&["plan", "claim"], &["plan", "claim", "--ttl-minutes"]),
+        (&["plan", "progress"], &["plan", "progress", "--check"]),
+        (&["plan", "release"], &["plan", "release", "--force"]),
+        (&["plan", "validate"], &["plan", "validate"]),
+        (&["plan", "sync"], &["plan", "sync", "--from-index"]),
+        (
+            &["hook", "session-start"],
+            &["hook", "session-start", "--host"],
+        ),
+        (
+            &["hook", "pre-tool-use"],
+            &["hook", "pre-tool-use", "--host"],
+        ),
+        (
+            &["hook", "commit-msg"],
+            &["hook", "commit-msg", "<MESSAGE_FILE>"],
+        ),
+        (
+            &["hook", "normalize-lf"],
+            &["hook", "normalize-lf", "--worktree"],
+        ),
+        (&["privacy", "scan"], &["privacy", "scan", "--staged"]),
+        (&["lesson", "list"], &["lesson", "list", "docs/lessons.md"]),
+        (&["lesson", "add"], &["lesson", "add", "--symptom"]),
+        (&["stitch", "extract"], &["stitch", "extract", "--out"]),
+        (
+            &["stitch", "validate-svg"],
+            &["stitch", "validate-svg", "<SVG_FILE_OR_DIR>"],
+        ),
+        (
+            &["stitch", "ui-bench"],
+            &["stitch", "ui-bench", "--candidate"],
+        ),
+    ];
+
+    for (command, expected) in group_cases.iter().chain(command_cases) {
+        for flag in ["-h", "--help"] {
+            assert_help(dir, command, flag, expected);
+        }
+    }
+
+    let options_before_help: &[(&[&str], &[&str])] = &[
+        (
+            &["plan", "status", "--plan", "demo", "--ready"],
+            &["plan", "status", "--ready"],
+        ),
+        (
+            &["hook", "session-start", "--host", "copilot"],
+            &["hook", "session-start", "--host"],
+        ),
+        (
+            &["privacy", "scan", "--staged"],
+            &["privacy", "scan", "--staged"],
+        ),
+        (
+            &[
+                "lesson",
+                "add",
+                "--symptom",
+                "symptom",
+                "--assumption",
+                "assumption",
+                "--check",
+                "check",
+                "--test",
+                "test",
+            ],
+            &["lesson", "add", "--symptom"],
+        ),
+        (
+            &[
+                "stitch",
+                "ui-bench",
+                "--reference",
+                "reference.png",
+                "--candidate",
+                "candidate.png",
+                "--out",
+                "report.html",
+            ],
+            &["stitch", "ui-bench", "--candidate"],
+        ),
+    ];
+    for (command, expected) in options_before_help {
+        for flag in ["-h", "--help"] {
+            assert_help(dir, command, flag, expected);
+        }
+    }
+}
+
+#[test]
+fn all_help_is_navigational_and_side_effect_free_in_and_outside_repositories() {
+    let outside_repo = std::env::temp_dir().join(format!(
+        "agent-ctl-help-outside-repo-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&outside_repo).unwrap();
+    seed_help_workspace(&outside_repo, false);
+    let outside_before = snapshot_tree(&outside_repo);
+    assert_help_contract(&outside_repo);
+    assert_eq!(snapshot_tree(&outside_repo), outside_before);
+    fs::remove_dir_all(&outside_repo).unwrap();
+
+    let repo = TempRepo::new("invalid-config-help");
+    seed_help_workspace(&repo.path, true);
+    let repo_before = snapshot_tree(&repo.path);
+    assert_help_contract(&repo.path);
+    assert_eq!(snapshot_tree(&repo.path), repo_before);
+}
+
+#[test]
+fn lesson_add_treats_help_as_a_preceding_option_value() {
+    let repo = TempRepo::new("lesson-help-value");
+    let (code, stdout, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "lesson",
+            "add",
+            "--symptom",
+            "--help",
+            "--assumption",
+            "a valid assumption",
+            "--check",
+            "a valid check",
+            "--test",
+            "a valid regression test",
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("Recorded lesson"), "stdout: {stdout}");
+
+    let lessons = fs::read_to_string(repo.path.join("docs").join("lessons.md")).unwrap();
+    assert!(lessons.contains("- Symptom: --help"));
+    assert!(lessons.contains("- Wrong assumption: a valid assumption"));
+    assert!(lessons.contains("- Required check: a valid check"));
+    assert!(lessons.contains("- Regression test: a valid regression test"));
+}
+
 #[test]
 fn privacy_findings_identify_rules_and_point_to_help() {
     let repo = TempRepo::new("privacy-help-findings");

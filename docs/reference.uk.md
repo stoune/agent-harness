@@ -106,6 +106,19 @@ copier update --trust --defaults -d stack_iac=true
 
 ## 3. Команди `agent-ctl`
 
+### Навігаційна довідка
+
+Коренева команда `agent-ctl --help` показує доступні групи команд: `plan`, `hook`, `privacy`, `lesson` і `stitch`. Використовуйте `-h` або `--help` у кореневій команді, після групи або після підкоманди, щоб переглянути відповідну довідку.
+
+```text
+agent-ctl --help
+agent-ctl plan --help
+agent-ctl plan status --help
+```
+
+Довідка завершується з кодом `0`, не залежить від Git-репозиторію чи конфігурації та не має побічних ефектів. Приклади команд див. у розділах [plan](#agent-ctl-plan-examples), [hook, privacy та lesson](#agent-ctl-hook-privacy-lesson-examples) і [stitch](#agent-ctl-stitch-examples) нижче.
+
+<a id="agent-ctl-plan-examples"></a>
 ### Задачі та паралельний план (`plan`)
 
 ```text
@@ -123,6 +136,7 @@ agent-ctl plan sync [--check] [--from-index]
 - `.githooks/pre-commit` автоматично викликає `plan sync --from-index` та `plan validate`, коли в коміті змінено задачі або індекс.
 - `.githooks/pre-push` дозволяє лише `main`, `feature/*` і `bug/*` як локальний source ref і віддалений destination ref. Хук блокує теги, видалення та інші refs, зокрема `refs/agents/*`. Це клієнтська перевірка: її можна обійти через `git push --no-verify` або вимкнення хуків; для невідворотної заборони налаштуйте серверні правила.
 
+<a id="agent-ctl-hook-privacy-lesson-examples"></a>
 ### Хуки, приватність та уроки (`hook`, `privacy`, `lesson`)
 
 ```text
@@ -221,6 +235,7 @@ print(hashlib.sha256(fragment).hexdigest())
 
 Згенерований pre-commit hook необов’язково читає `AGENT_APPROVED_GIT_IDENTITIES` і передає його одним аргументом. Локальні для репозиторію ідентичності, що збігаються з ефективними, не потребують підтвердження. Для інших ідентичностей задайте точне значення автора й комітера для одного схваленого коміту; якщо змінна відсутня або порожня, hook блокує коміт через знахідку ідентичності. Надавайте змінну лише для одного виклику (наприклад, POSIX: `AGENT_APPROVED_GIT_IDENTITIES='Author: ...; Committer: ...' git commit`). Якщо ви задали або експортували її постійно, одразу після коміту очистьте її (`unset AGENT_APPROVED_GIT_IDENTITIES` у POSIX; `Remove-Item Env:\AGENT_APPROVED_GIT_IDENTITIES` у PowerShell).
 
+<a id="agent-ctl-stitch-examples"></a>
 ### Робота з UI-макетами Google Stitch (`stitch`)
 
 ```text
