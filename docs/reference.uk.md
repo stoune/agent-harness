@@ -20,7 +20,7 @@ flowchart LR
         Core["Рівень 1: Core Pack\nAGENTS.md, harness.toml,\nguardrails.json, .githooks/"]
         Packs["Рівень 2: Capability Packs\nKotlin | Rust | Python | TS | IaC | UI"]
         Plan["Спрощений план (lite)\ndocs/tasks/<ID>.md + docs/decisions.md"]
-        Claims["$GIT_COMMON_DIR/\nagent-claims.json (поза Git)"]
+        Claims["refs/agent-ctl/claims/v1/<hex-task-id>\nGit common dir"]
     end
 
     Skills -->|copier copy / update| Tpl
@@ -29,7 +29,7 @@ flowchart LR
     Tpl --> Plan
     Bin -->|preToolUse / sessionStart / .githooks| Core
     Bin -->|new / claim / sync / validate| Plan
-    Bin -->|між-worktree lock| Claims
+    Bin -->|expected-old CAS| Claims
 ```
 
 | Рівень | Де живе | Що входить |
@@ -59,7 +59,7 @@ flowchart LR
 | `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills та інструкцій OpenCode і `.codex/hooks.json` разом із `.agents/skills/` для хуків та project skills Codex. |
 | `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Для всіх мов створює `.github/instructions/documentation.instructions.md`. Правила — англійською, документація для людей — мовою `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
-| `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні блокування у `$GIT_COMMON_DIR/agent-claims.json`. |
+| `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні Git-ref claims у `refs/agent-ctl/claims/`. |
 | `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
 | `include_copilot_coauthor` | `bool` (`false`) | Немає | Записує `guardrails.include_copilot_coauthor` у `.github/harness.toml`; коли налаштування вимкнене, hook `commit-msg` видаляє точний trailer Copilot з нових комітів. |
 
@@ -132,7 +132,13 @@ agent-ctl plan sync [--check] [--from-index]
 ```
 
 - Картки зберігаються окремо в `docs/tasks/<ID>.md`, тому паралельні агенти в різних `git worktree` не конфліктують.
-- Бронювання сесій (`claim` / `progress` / `release`) лежать у `$GIT_COMMON_DIR/agent-claims.json` поза Git-індексом.
+- Бронювання (`claim` / `progress` / `release`) зберігаються як blob-и за refs `refs/agent-ctl/claims/v1/<hex-task-id>`. `git update-ref` із попереднім OID атомарно відхиляє застаріле конкурентне оновлення в межах одного клону.
+- `status` показує прострочені refs окремо. Прострочення визначається локальним годинником під час команди; TTL не є суворою орендою, а claim не блокує запис файлів. Refs спільні між linked worktrees лише цього клону; Git не приховує їх, і явний refspec або mirror може передати їх.
+- Власник — шлях worktree, а не сесія чи перевірена особа. `--force` обходить цю перевірку, але не є механізмом авторизації або захистом файлів.
+- Пошкоджений ref/blob, невідома версія або невідомі поля дають явну помилку; команда не трактує їх як вільну задачу. `progress` не створює й не відновлює claim навіть із `--force`: спершу виконайте `claim`. Для простроченого запису можна повторно виконати `claim`; очищення простроченого запису через `release` використовує очікуваний OID.
+- Одна пошкоджена чи несумісна картка зупиняє всі команди claims. Для відновлення зупиніть writer-и, збережіть OID ref/blob поза репозиторієм, перевірте точний ref та його OID, а потім видаліть лише цей ref командою `git update-ref -d <exact-ref> <expected-old-oid>` (наприклад, `git update-ref -d refs/agent-ctl/claims/v1/<hex-task-id> <expected-old-oid>`). Після цього перевірте `agent-ctl plan status`. Не видаляйте ref автоматично, якщо його вміст невідомий.
+- Якщо legacy JSON з'явився між перевірками після CAS, команда повідомить про помилку, хоча ref уже міг змінитися. Не повторюйте мутацію наосліп: зупиніть старі writer-и, перевірте refs і legacy-файл, потім відновіть узгоджений стан.
+- Перехід зі старого `agent-claims.json` не відбувається автоматично й не переносить тимчасові записи: після обслуговування потрібні задачі бронюють знову. Зупиніть усі старі writer-и в усіх worktree та скопіюйте й перевірте резервну копію JSON поза Git common dir. Завершіть старі бронювання. Лише після перевірки, що жоден процес не працює, приберіть legacy JSON і lock та запустіть новий CLI; перевірте `agent-ctl plan status` перед поновленням роботи. Новий CLI відмовляється працювати, коли бачить legacy-файл або lock. Старі бінарники ігнорують refs та можуть знову створити JSON; їх не можна безпечно запускати паралельно з новими. Перевірка нового CLI виявить legacy-файл під час наступної команди, але не може усунути гонку з writer-ом, що з'явився після перевірки.
 - `.githooks/pre-commit` автоматично викликає `plan sync --from-index` та `plan validate`, коли в коміті змінено задачі або індекс.
 - `.githooks/pre-push` дозволяє лише `main`, `feature/*` і `bug/*` як локальний source ref і віддалений destination ref. Хук блокує теги, видалення та інші refs, зокрема `refs/agents/*`. Це клієнтська перевірка: її можна обійти через `git push --no-verify` або вимкнення хуків; для невідворотної заборони налаштуйте серверні правила.
 

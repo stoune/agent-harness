@@ -63,7 +63,7 @@ Do not split work in this repository into separate `PRD`, `RFC`, or `ADR` docume
 
 ## 3. Parallel Roadmap Commands (`agent-ctl`)
 
-Active tasks live in `docs/tasks/<ID>.md` and sync into `docs/roadmap.md` (`<= 25 KB`). Live cross-worktree claims live in `$GIT_COMMON_DIR/agent-claims.json` (untracked).
+Active tasks live in `docs/tasks/<ID>.md` and sync into `docs/roadmap.md` (`<= 25 KB`). Live claims use compare-and-swap refs under `refs/agent-ctl/claims/` in the shared Git common directory.
 
 | Action | Command |
 | --- | --- |

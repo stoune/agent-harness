@@ -83,7 +83,7 @@
 {% endif %}
 {% if use_sharded_roadmap %}## 3. Parallel Roadmap Commands (`agent-ctl`)
 
-Active work is tracked in sharded task cards under `docs/tasks/<ID>.md` and indexed into `docs/roadmap.md` (`<= 25 KB`). Live cross-worktree claims live in `$GIT_COMMON_DIR/agent-claims.json` (untracked).
+Active work is tracked in sharded task cards under `docs/tasks/<ID>.md` and indexed into `docs/roadmap.md` (`<= 25 KB`). Live claims use compare-and-swap refs under `refs/agent-ctl/claims/` in the shared Git common directory.
 
 | Action | Command |
 |---|---|

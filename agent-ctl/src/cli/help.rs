@@ -29,14 +29,25 @@ USAGE: agent-ctl plan <COMMAND> [OPTIONS]
 
 COMMANDS:
   new       Create a task card.
-  status    List tasks and active claims.
-  claim     Claim a task for this worktree.
+  status    List tasks and claim refs.
+  claim     Claim a task in this clone.
   progress  Record live task progress.
   release   Release a task claim.
   validate  Validate task cards and roadmap budget.
   sync      Generate or check roadmap indexes.
 
 Run `agent-ctl plan <COMMAND> --help` for details.
+
+CLAIM LIMITS:
+  Claims coordinate cooperating agents; they do not prevent file writes.
+  Expiry uses the local clock and is not a strict lease. Refs are shared only
+  by worktrees in this clone. --force is not an authorization check.
+
+MIGRATION AND RECOVERY:
+  Before removing legacy JSON/lock, stop all old writers and back up the JSON.
+  Old binaries ignore refs; never run them alongside this CLI.
+  For a corrupt ref, inspect its exact name and OID before recovery. Delete
+  only that ref with its expected old OID; do not remove unknown state blindly.
 ",
         ),
         "hook" => Some(
@@ -94,29 +105,32 @@ Statuses: proposed, ready, in_progress, blocked, local_accepted, done, deferred.
         ("plan", "status") => Some("\
 USAGE: agent-ctl plan status [--plan <NAME>] [--ready]
 
-List task cards and active worktree claims. --plan filters by roadmap.
+List task cards and live/expired claim refs. --plan filters by roadmap.
 --ready includes proposed, ready, and in-progress tasks with satisfied
 dependencies and no active claim.
 "),
         ("plan", "claim") => Some("\
 USAGE: agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
 
-Claim a task in the untracked Git-common claims file for this worktree.
+Claim a task using a compare-and-swap Git ref shared by worktrees in this clone.
 --status defaults to in_progress; --ttl-minutes defaults to 240 (minimum 1).
 --note records context. --force permits an ad-hoc ID and can override a claim
-from another worktree; use it only after checking ownership.
+from another worktree; use it only after checking ownership. Expired claims
+can be reclaimed. Existing legacy JSON claims block this command.
 "),
         ("plan", "progress") => Some("\
 USAGE: agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
 
-Record live status, a note, and repeatable --check entries in the untracked
-claims file. Creates a claim if absent. --ttl-minutes defaults to 240
-(minimum 1). --force can override ownership checks for another worktree.
+Record live status, a note, and repeatable --check entries on an existing
+Git-ref claim. Progress does not create or revive an absent or expired claim.
+--ttl-minutes defaults to 240 (minimum 1). --force can take over ownership
+of an active claim after checking its owner; it cannot revive an expired claim.
 "),
         ("plan", "release") => Some("\
 USAGE: agent-ctl plan release <TASK_ID> [--force]
 
-Remove a live task claim. --force can release a claim owned by another worktree;
+Delete a task claim with its expected ref value. Expired claims can be removed
+by any worktree. --force can release an active claim owned by another worktree;
 check ownership before using it.
 "),
         ("plan", "validate") => Some("\

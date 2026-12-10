@@ -6,6 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const CLAIM_REF_ROOT: &str = "refs/agent-ctl/claims";
+const CLAIM_REF_V1: &str = "refs/agent-ctl/claims/v1/";
+const LEGACY_CLAIMS_FILE: &str = "agent-claims.json";
+const LEGACY_CLAIMS_LOCK: &str = "agent-claims.lock";
+const CLAIM_SCHEMA_VERSION: u32 = 1;
+const MAX_CLAIM_EXPIRY_EPOCH: i64 = 253_402_300_799;
+static CLAIM_NONCE: AtomicU64 = AtomicU64::new(1);
 
 pub const BEGIN_MARKER: &str = "<!-- BEGIN GENERATED TASKS -->";
 pub const END_MARKER: &str = "<!-- END GENERATED TASKS -->";
@@ -35,15 +45,8 @@ pub struct TaskCard {
     pub path: PathBuf,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ClaimsFile {
-    pub version: u32,
-    #[serde(default)]
-    pub claims: BTreeMap<String, ClaimEntry>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClaimEntry {
     pub worktree: String,
     pub host: String,
@@ -55,6 +58,22 @@ pub struct ClaimEntry {
     pub note: String,
     #[serde(default)]
     pub checks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ClaimRecord {
+    version: u32,
+    task_id: String,
+    generation: String,
+    revision: String,
+    entry: ClaimEntry,
+}
+
+#[derive(Debug, Clone)]
+struct ClaimSnapshot {
+    oid: String,
+    record: ClaimRecord,
 }
 
 #[derive(Debug, Clone)]
@@ -585,92 +604,239 @@ pub fn sync_or_validate(
     0
 }
 
-pub fn load_active_claims(repo_root: &Path) -> BTreeMap<String, ClaimEntry> {
-    let Ok(common_dir) = git::git_common_dir(repo_root) else {
-        return BTreeMap::new();
-    };
-    let cp = common_dir.join("agent-claims.json");
-    if !cp.is_file() {
-        return BTreeMap::new();
+fn claim_ref(task_id: &str) -> Result<String, String> {
+    if task_id.is_empty() {
+        return Err("task ID must not be empty".to_string());
     }
-    let Ok(raw) = fs::read_to_string(&cp) else {
-        return BTreeMap::new();
-    };
-    let Ok(parsed) = serde_json::from_str::<ClaimsFile>(&raw) else {
-        return BTreeMap::new();
-    };
-
-    let now = time_util::now_epoch_secs();
-    let mut active = BTreeMap::new();
-    for (task_id, entry) in parsed.claims {
-        if let Some(exp) = time_util::parse_iso_utc_epoch(&entry.expires_at_utc) {
-            if exp > now {
-                active.insert(task_id, entry);
-            }
-        }
+    let encoded = task_id
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let reference = format!("{CLAIM_REF_V1}{encoded}");
+    if reference.len() > 900 {
+        return Err("task ID is too long for a Git claim ref".to_string());
     }
-    active
+    Ok(reference)
 }
 
-fn save_claims(repo_root: &Path, claims: BTreeMap<String, ClaimEntry>) -> Result<(), String> {
+fn task_id_from_ref(reference: &str) -> Result<String, String> {
+    if reference == CLAIM_REF_ROOT {
+        return Err(format!("unexpected direct claim ref {reference}"));
+    }
+    let Some(suffix) = reference.strip_prefix(CLAIM_REF_V1) else {
+        return Err(format!(
+            "unsupported or malformed claim ref {reference}; supported namespace is {CLAIM_REF_V1}<hex-task-id>"
+        ));
+    };
+    if suffix.is_empty() || suffix.len() % 2 != 0 {
+        return Err(format!("malformed task ID in claim ref {reference}"));
+    }
+    let mut bytes = Vec::with_capacity(suffix.len() / 2);
+    for pair in suffix.as_bytes().chunks_exact(2) {
+        let hex = std::str::from_utf8(pair)
+            .map_err(|_| format!("malformed task ID in claim ref {reference}"))?;
+        bytes.push(
+            u8::from_str_radix(hex, 16)
+                .map_err(|_| format!("malformed task ID in claim ref {reference}"))?,
+        );
+    }
+    let task_id = String::from_utf8(bytes)
+        .map_err(|_| format!("task ID in claim ref {reference} is not valid UTF-8"))?;
+    if claim_ref(&task_id)? != reference {
+        return Err(format!(
+            "non-canonical task ID encoding in claim ref {reference}"
+        ));
+    }
+    Ok(task_id)
+}
+
+fn ensure_legacy_claims_absent(repo_root: &Path) -> Result<(), String> {
     let common_dir = git::git_common_dir(repo_root)?;
-    let cp = common_dir.join("agent-claims.json");
-    let payload = ClaimsFile { version: 1, claims };
-    let mut json =
-        serde_json::to_string_pretty(&payload).map_err(|e| format!("json serialize error: {e}"))?;
-    json.push('\n');
-    write_lf_atomic(&cp, &json)
-}
-
-struct ClaimsLock {
-    path: PathBuf,
-}
-
-impl ClaimsLock {
-    fn acquire(repo_root: &Path) -> Result<Self, String> {
-        let common_dir = git::git_common_dir(repo_root)?;
-        let lock_path = common_dir.join("agent-claims.lock");
-        for _ in 0..100 {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-            {
-                Ok(_) => return Ok(Self { path: lock_path }),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if let Ok(meta) = fs::metadata(&lock_path) {
-                        if let Ok(modified) = meta.modified() {
-                            if modified
-                                .elapsed()
-                                .map(|d| d.as_secs() > 30)
-                                .unwrap_or(false)
-                            {
-                                let _ = fs::remove_file(&lock_path);
-                                continue;
-                            }
-                        }
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "failed to acquire lock {}: {e}",
-                        lock_path.display()
-                    ));
-                }
+    for filename in [LEGACY_CLAIMS_FILE, LEGACY_CLAIMS_LOCK] {
+        let path = common_dir.join(filename);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                return Err(format!(
+                    "legacy claims state exists at {}; stop all old agent-ctl writers, back it up, and remove it before using Git-ref claims. Old binaries do not read Git refs and can create split-brain state.",
+                    path.display()
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "cannot inspect legacy claims state {}: {error}",
+                    path.display()
+                ));
             }
         }
-        Err(format!(
-            "timed out waiting for claims lock {}",
-            lock_path.display()
-        ))
     }
+    Ok(())
 }
 
-impl Drop for ClaimsLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+fn validate_claim_record(record: &ClaimRecord, expected_task_id: &str) -> Result<(), String> {
+    if record.version != CLAIM_SCHEMA_VERSION {
+        return Err(format!(
+            "claim for {expected_task_id} uses unsupported schema version {}",
+            record.version
+        ));
     }
+    if record.task_id != expected_task_id {
+        return Err(format!(
+            "claim ref task ID {expected_task_id} does not match payload task ID {}",
+            record.task_id
+        ));
+    }
+    if record.generation.is_empty() || record.revision.is_empty() {
+        return Err(format!(
+            "claim for {expected_task_id} has an empty generation or revision"
+        ));
+    }
+    if record.entry.worktree.is_empty() || record.entry.host.is_empty() {
+        return Err(format!(
+            "claim for {expected_task_id} has an empty owner or host"
+        ));
+    }
+    if !is_allowed_status(&record.entry.live_status) {
+        return Err(format!(
+            "claim for {expected_task_id} has unknown status {:?}",
+            record.entry.live_status
+        ));
+    }
+    for value in [
+        &record.entry.claimed_at_utc,
+        &record.entry.updated_at_utc,
+        &record.entry.expires_at_utc,
+    ] {
+        if time_util::parse_iso_utc_epoch(value).is_none() {
+            return Err(format!(
+                "claim for {expected_task_id} has an invalid timestamp {value:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn load_claim_records(repo_root: &Path) -> Result<BTreeMap<String, ClaimSnapshot>, String> {
+    ensure_legacy_claims_absent(repo_root)?;
+    let refs = git::run_git(
+        repo_root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%00%(objectname)",
+            CLAIM_REF_ROOT,
+        ],
+    )?;
+    let mut claims = BTreeMap::new();
+    for line in refs.lines() {
+        let (reference, oid) = line
+            .split_once('\0')
+            .ok_or_else(|| format!("malformed output while listing claim refs: {line:?}"))?;
+        let task_id = task_id_from_ref(reference)?;
+        let bytes = git::run_git_bytes(repo_root, &["cat-file", "blob", oid])?;
+        if bytes.len() > 64 * 1024 {
+            return Err(format!("claim for {task_id} exceeds the 64 KiB size limit"));
+        }
+        let record: ClaimRecord = serde_json::from_slice(&bytes).map_err(|error| {
+            format!("claim for {task_id} has invalid or incompatible JSON: {error}")
+        })?;
+        validate_claim_record(&record, &task_id)?;
+        if claims
+            .insert(
+                task_id.clone(),
+                ClaimSnapshot {
+                    oid: oid.to_string(),
+                    record,
+                },
+            )
+            .is_some()
+        {
+            return Err(format!("duplicate Git claim refs for task {task_id}"));
+        }
+    }
+    Ok(claims)
+}
+
+fn active_claims(
+    claims: BTreeMap<String, ClaimSnapshot>,
+    now: i64,
+) -> BTreeMap<String, ClaimEntry> {
+    claims
+        .into_iter()
+        .filter_map(|(task_id, snapshot)| {
+            let expiry = time_util::parse_iso_utc_epoch(&snapshot.record.entry.expires_at_utc)?;
+            (expiry > now).then_some((task_id, snapshot.record.entry))
+        })
+        .collect()
+}
+
+pub fn load_active_claims(repo_root: &Path) -> Result<BTreeMap<String, ClaimEntry>, String> {
+    Ok(active_claims(
+        load_claim_records(repo_root)?,
+        time_util::now_epoch_secs(),
+    ))
+}
+
+fn next_claim_nonce() -> Result<String, String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("system clock is before UNIX epoch: {error}"))?
+        .as_nanos();
+    let counter = CLAIM_NONCE.fetch_add(1, Ordering::Relaxed);
+    Ok(format!("{nanos:x}-{:x}-{counter:x}", std::process::id()))
+}
+
+fn save_claim_record(
+    repo_root: &Path,
+    reference: &str,
+    record: &ClaimRecord,
+    expected_oid: Option<&str>,
+) -> Result<(), String> {
+    ensure_legacy_claims_absent(repo_root)?;
+    let bytes = serde_json::to_vec(record).map_err(|error| format!("claim JSON error: {error}"))?;
+    if bytes.len() > 64 * 1024 {
+        return Err("claim exceeds the 64 KiB size limit".to_string());
+    }
+    let oid = git::run_git_with_stdin(repo_root, &["hash-object", "-w", "--stdin"], &bytes)?;
+    let oid = oid.trim();
+    if oid.is_empty() {
+        return Err("git hash-object returned an empty object ID for a claim".to_string());
+    }
+    ensure_legacy_claims_absent(repo_root)?;
+    let update = match expected_oid {
+        Some(old_oid) => format!("update {reference} {oid} {old_oid}\n"),
+        None => format!("create {reference} {oid}\n"),
+    };
+    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], update.as_bytes())
+        .map_err(|error| format!("claim changed concurrently or Git update failed: {error}"))?;
+    ensure_legacy_claims_absent(repo_root).map_err(|error| {
+        format!("claim ref was updated, but legacy state appeared concurrently: {error}")
+    })
+}
+
+fn delete_claim_ref(repo_root: &Path, reference: &str, expected_oid: &str) -> Result<(), String> {
+    ensure_legacy_claims_absent(repo_root)?;
+    let delete = format!("delete {reference} {expected_oid}\n");
+    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], delete.as_bytes())
+        .map_err(|error| format!("claim changed concurrently or Git delete failed: {error}"))?;
+    ensure_legacy_claims_absent(repo_root).map_err(|error| {
+        format!("claim ref was deleted, but legacy state appeared concurrently: {error}")
+    })
+}
+
+fn claim_expiry(now: i64, ttl_minutes: i64) -> Result<i64, String> {
+    let expiry = now
+        .checked_add(
+            ttl_minutes
+                .max(1)
+                .checked_mul(60)
+                .ok_or_else(|| "claim TTL is too large".to_string())?,
+        )
+        .ok_or_else(|| "claim expiry is outside the supported timestamp range".to_string())?;
+    if expiry > MAX_CLAIM_EXPIRY_EPOCH {
+        return Err("claim expiry is outside the supported timestamp range".to_string());
+    }
+    Ok(expiry)
 }
 
 pub fn write_lf_atomic(target: &Path, content: &str) -> Result<(), String> {
@@ -733,19 +899,35 @@ pub fn cmd_status(repo_root: &Path, config: &HarnessConfig, opts: &StatusOptions
         .iter()
         .map(|c| (c.id.clone(), c.clone()))
         .collect();
-    let claims = load_active_claims(repo_root);
+    let claim_records = match load_claim_records(repo_root) {
+        Ok(claims) => claims,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
+    let now = time_util::now_epoch_secs();
+    let claims = active_claims(claim_records.clone(), now);
 
-    if !claims.is_empty() {
-        println!("=== Active parallel session state ($GIT_COMMON_DIR/agent-claims.json) ===");
-        for (tid, info) in &claims {
+    if !claim_records.is_empty() {
+        println!("=== Git-ref parallel session state ===");
+        for (tid, snapshot) in &claim_records {
+            let info = &snapshot.record.entry;
+            let active = time_util::parse_iso_utc_epoch(&info.expires_at_utc)
+                .is_some_and(|expiry| expiry > now);
+            let state = if active {
+                format!("CLAIMED:{}", info.live_status)
+            } else {
+                "EXPIRED".to_string()
+            };
             let chk_str = if info.checks.is_empty() {
                 String::new()
             } else {
                 format!(" | checks={}", info.checks.len())
             };
             println!(
-                "  [CLAIMED:{}] {tid}: worktree={} | expires={}{chk_str} | note={}",
-                info.live_status, info.worktree, info.expires_at_utc, info.note
+                "  [{state}] {tid}: worktree={} | expires={}{chk_str} | note={}",
+                info.worktree, info.expires_at_utc, info.note
             );
             let tail_start = info.checks.len().saturating_sub(3);
             for chk in &info.checks[tail_start..] {
@@ -825,49 +1007,107 @@ pub fn cmd_claim(repo_root: &Path, config: &HarnessConfig, opts: &ClaimOptions) 
         }
     }
 
-    let _lock = match ClaimsLock::acquire(repo_root) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("ERROR: {e}");
+    let claims = match load_claim_records(repo_root) {
+        Ok(claims) => claims,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
             return 1;
         }
     };
-    let mut claims = load_active_claims(repo_root);
+    let reference = match claim_ref(&opts.task_id) {
+        Ok(reference) => reference,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
     let wt = worktree_owner_string(repo_root);
-    if let Some(existing) = claims.get(&opts.task_id) {
-        if !paths_equal_platform(&existing.worktree, &wt) && !opts.force {
+    let now = time_util::now_epoch_secs();
+    let expiry = match claim_expiry(now, opts.ttl_minutes) {
+        Ok(expiry) => expiry,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
+    let existing = claims.get(&opts.task_id);
+    let existing_active = existing.is_some_and(|snapshot| {
+        time_util::parse_iso_utc_epoch(&snapshot.record.entry.expires_at_utc)
+            .is_some_and(|expires| expires > now)
+    });
+    if let Some(existing) = existing.filter(|_| existing_active) {
+        if !paths_equal_platform(&existing.record.entry.worktree, &wt) && !opts.force {
             eprintln!(
                 "ERROR: {} is already claimed by {} until {} ({}).",
-                opts.task_id, existing.worktree, existing.expires_at_utc, existing.note
+                opts.task_id,
+                existing.record.entry.worktree,
+                existing.record.entry.expires_at_utc,
+                existing.record.entry.note
             );
             return 2;
         }
     }
 
-    let now = time_util::now_epoch_secs();
     let now_iso = time_util::format_utc_iso(now);
-    let exp_iso = time_util::format_utc_iso(now + opts.ttl_minutes.max(1) * 60);
-    let prev_checks = claims
-        .get(&opts.task_id)
-        .map(|c| c.checks.clone())
-        .unwrap_or_default();
-
-    claims.insert(
-        opts.task_id.clone(),
-        ClaimEntry {
+    let exp_iso = time_util::format_utc_iso(expiry);
+    let retain_owner_state = existing_active
+        && existing
+            .is_some_and(|snapshot| paths_equal_platform(&snapshot.record.entry.worktree, &wt));
+    let generation = if retain_owner_state {
+        existing
+            .map(|snapshot| snapshot.record.generation.clone())
+            .unwrap_or_default()
+    } else {
+        match next_claim_nonce() {
+            Ok(generation) => generation,
+            Err(error) => {
+                eprintln!("ERROR: {error}");
+                return 1;
+            }
+        }
+    };
+    let record = ClaimRecord {
+        version: CLAIM_SCHEMA_VERSION,
+        task_id: opts.task_id.clone(),
+        generation,
+        revision: match next_claim_nonce() {
+            Ok(revision) => revision,
+            Err(error) => {
+                eprintln!("ERROR: {error}");
+                return 1;
+            }
+        },
+        entry: ClaimEntry {
             worktree: wt.clone(),
             host: local_hostname(),
             live_status: opts.status.clone(),
-            claimed_at_utc: now_iso.clone(),
+            claimed_at_utc: if retain_owner_state {
+                existing
+                    .map(|snapshot| snapshot.record.entry.claimed_at_utc.clone())
+                    .unwrap_or_else(|| now_iso.clone())
+            } else {
+                now_iso.clone()
+            },
             updated_at_utc: now_iso,
             expires_at_utc: exp_iso.clone(),
             note: opts.note.clone(),
-            checks: prev_checks,
+            checks: if retain_owner_state {
+                existing
+                    .map(|snapshot| snapshot.record.entry.checks.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            },
         },
-    );
+    };
 
-    if let Err(e) = save_claims(repo_root, claims) {
-        eprintln!("ERROR: {e}");
+    if let Err(error) = save_claim_record(
+        repo_root,
+        &reference,
+        &record,
+        existing.map(|snapshot| snapshot.oid.as_str()),
+    ) {
+        eprintln!("ERROR: {error}");
         return 1;
     }
     println!(
@@ -889,97 +1129,154 @@ pub fn cmd_progress(repo_root: &Path, opts: &ProgressOptions) -> i32 {
         }
     }
 
-    let _lock = match ClaimsLock::acquire(repo_root) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("ERROR: {e}");
+    let claims = match load_claim_records(repo_root) {
+        Ok(claims) => claims,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
             return 1;
         }
     };
-    let mut claims = load_active_claims(repo_root);
-    let wt = worktree_owner_string(repo_root);
-    if let Some(existing) = claims.get(&opts.task_id) {
-        if !paths_equal_platform(&existing.worktree, &wt) && !opts.force {
-            eprintln!(
-                "ERROR: {} is claimed by another worktree ({}).",
-                opts.task_id, existing.worktree
-            );
-            return 2;
+    let Some(existing) = claims.get(&opts.task_id) else {
+        eprintln!(
+            "ERROR: {} has no claim; run `agent-ctl plan claim` before recording progress.",
+            opts.task_id
+        );
+        return 2;
+    };
+    let reference = match claim_ref(&opts.task_id) {
+        Ok(reference) => reference,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
         }
+    };
+    let wt = worktree_owner_string(repo_root);
+    let now = time_util::now_epoch_secs();
+    let existing_expiry = time_util::parse_iso_utc_epoch(&existing.record.entry.expires_at_utc)
+        .ok_or_else(|| format!("claim for {} has an invalid expiry", opts.task_id));
+    let existing_expiry = match existing_expiry {
+        Ok(expiry) => expiry,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
+    let owner_matches = paths_equal_platform(&existing.record.entry.worktree, &wt);
+    if existing_expiry <= now {
+        eprintln!(
+            "ERROR: claim for {} has expired; reclaim it with `agent-ctl plan claim` before recording progress.",
+            opts.task_id
+        );
+        return 2;
+    }
+    if !owner_matches && !opts.force {
+        eprintln!(
+            "ERROR: {} is claimed by another worktree ({}).",
+            opts.task_id, existing.record.entry.worktree
+        );
+        return 2;
     }
 
-    let now = time_util::now_epoch_secs();
     let now_iso = time_util::format_utc_iso(now);
-    let exp_iso = time_util::format_utc_iso(now + opts.ttl_minutes.max(1) * 60);
-
-    let mut entry = claims.remove(&opts.task_id).unwrap_or_else(|| ClaimEntry {
-        worktree: wt,
-        host: local_hostname(),
-        live_status: "in_progress".to_string(),
-        claimed_at_utc: now_iso.clone(),
-        updated_at_utc: now_iso.clone(),
-        expires_at_utc: exp_iso.clone(),
-        note: String::new(),
-        checks: Vec::new(),
-    });
-
-    if let Some(st) = &opts.status {
-        entry.live_status = st.clone();
+    let new_expiry = match claim_expiry(now, opts.ttl_minutes) {
+        Ok(expiry) => expiry,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
+    let takeover = !owner_matches;
+    let mut entry = existing.record.entry.clone();
+    if takeover {
+        entry.worktree = wt;
+        entry.host = local_hostname();
+        entry.claimed_at_utc = now_iso.clone();
+        entry.note.clear();
+        entry.checks.clear();
+    }
+    if let Some(status) = &opts.status {
+        entry.live_status = status.clone();
     }
     if let Some(note) = &opts.note {
         entry.note = note.clone();
     }
-    for chk in &opts.checks {
-        entry.checks.push(chk.clone());
-    }
+    entry.checks.extend(opts.checks.iter().cloned());
     if entry.checks.len() > 20 {
         let drop_count = entry.checks.len() - 20;
         entry.checks.drain(0..drop_count);
     }
     entry.updated_at_utc = now_iso;
-    entry.expires_at_utc = exp_iso;
-
-    let live = entry.live_status.clone();
-    claims.insert(opts.task_id.clone(), entry);
-    if let Err(e) = save_claims(repo_root, claims) {
-        eprintln!("ERROR: {e}");
+    entry.expires_at_utc = time_util::format_utc_iso(new_expiry);
+    let generation = if takeover {
+        match next_claim_nonce() {
+            Ok(generation) => generation,
+            Err(error) => {
+                eprintln!("ERROR: {error}");
+                return 1;
+            }
+        }
+    } else {
+        existing.record.generation.clone()
+    };
+    let record = ClaimRecord {
+        version: CLAIM_SCHEMA_VERSION,
+        task_id: opts.task_id.clone(),
+        generation,
+        revision: match next_claim_nonce() {
+            Ok(revision) => revision,
+            Err(error) => {
+                eprintln!("ERROR: {error}");
+                return 1;
+            }
+        },
+        entry,
+    };
+    let live = record.entry.live_status.clone();
+    if let Err(error) = save_claim_record(repo_root, &reference, &record, Some(&existing.oid)) {
+        eprintln!("ERROR: {error}");
         return 1;
     }
     println!(
-        "Updated untracked live progress for {} (status={live}).",
+        "Updated live progress for {} (status={live}).",
         opts.task_id
     );
     0
 }
 
 pub fn cmd_release(repo_root: &Path, task_id: &str, force: bool) -> i32 {
-    let _lock = match ClaimsLock::acquire(repo_root) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("ERROR: {e}");
+    let claims = match load_claim_records(repo_root) {
+        Ok(claims) => claims,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
             return 1;
         }
     };
-    let mut claims = load_active_claims(repo_root);
+    let Some(existing) = claims.get(task_id) else {
+        println!("{task_id} had no active claim.");
+        return 0;
+    };
     let wt = worktree_owner_string(repo_root);
-    if let Some(existing) = claims.get(task_id) {
-        if !paths_equal_platform(&existing.worktree, &wt) && !force {
-            eprintln!(
-                "ERROR: {task_id} is claimed by another worktree ({}). Pass --force to override.",
-                existing.worktree
-            );
-            return 2;
-        }
+    let is_active = time_util::parse_iso_utc_epoch(&existing.record.entry.expires_at_utc)
+        .is_some_and(|expiry| expiry > time_util::now_epoch_secs());
+    if is_active && !paths_equal_platform(&existing.record.entry.worktree, &wt) && !force {
+        eprintln!(
+            "ERROR: {task_id} is claimed by another worktree ({}). Pass --force to override.",
+            existing.record.entry.worktree
+        );
+        return 2;
     }
-    if claims.remove(task_id).is_some() {
-        if let Err(e) = save_claims(repo_root, claims) {
-            eprintln!("ERROR: {e}");
+    let reference = match claim_ref(task_id) {
+        Ok(reference) => reference,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
             return 1;
         }
-        println!("Released {task_id}.");
-    } else {
-        println!("{task_id} had no active claim.");
+    };
+    if let Err(error) = delete_claim_ref(repo_root, &reference, &existing.oid) {
+        eprintln!("ERROR: {error}");
+        return 1;
     }
+    println!("Released {task_id}.");
     0
 }
 

@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
@@ -230,7 +230,22 @@ fn assert_help_contract(dir: &Path) {
     assert_root_help_is_navigational(dir, "--help");
 
     let group_cases: &[(&[&str], &[&str])] = &[
-        (&["plan"], &["plan", "new", "status"]),
+        (
+            &["plan"],
+            &[
+                "plan",
+                "new",
+                "status",
+                "claim limits",
+                "do not prevent file writes",
+                "not a strict lease",
+                "by worktrees in this clone",
+                "migration and recovery",
+                "stop all old writers",
+                "old binaries ignore refs",
+                "expected old oid",
+            ],
+        ),
         (&["hook"], &["hook", "session-start", "pre-tool-use"]),
         (&["privacy"], &["privacy", "scan", "--staged"]),
         (&["lesson"], &["lesson", "list", "add"]),
@@ -447,6 +462,25 @@ fn run_ctl_with_env(
     (code, stdout, stderr)
 }
 
+fn spawn_ctl(dir: &Path, args: &[&str]) -> Child {
+    Command::new(bin_path())
+        .args(args)
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn agent-ctl")
+}
+
+fn wait_ctl(child: Child) -> (i32, String, String) {
+    let output = child.wait_with_output().expect("wait agent-ctl");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
 #[test]
 fn end_to_end_single_plan_sync_claims_and_session_start() {
     let repo = TempRepo::new("single");
@@ -516,6 +550,281 @@ fn end_to_end_single_plan_sync_claims_and_session_start() {
 
     let (code, _, _) = run_ctl(&repo.path, &["plan", "release", "T-002"], None);
     assert_eq!(code, 0);
+}
+
+#[test]
+fn concurrent_claims_from_linked_worktrees_use_git_compare_and_swap() {
+    let repo = TempRepo::new("claim-cas");
+    fs::create_dir_all(repo.path.join("docs").join("tasks")).unwrap();
+    fs::write(
+        repo.path.join("docs").join("tasks").join("T-RACE.md"),
+        "---\nid: T-RACE\ntitle: Concurrent claim\npriority: P1\nstatus: ready\nupdated: 2026-12-10\nsummary: Verify concurrent claims\n---\n",
+    )
+    .unwrap();
+    fs::write(repo.path.join("seed.txt"), "initial\n").unwrap();
+    run_git(&repo.path, &["add", "."]);
+    run_git(&repo.path, &["commit", "-m", "seed"]);
+
+    let linked_path = repo.path.with_file_name(format!(
+        "{}-linked",
+        repo.path.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = fs::remove_dir_all(&linked_path);
+    run_git(
+        &repo.path,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            linked_path.to_str().unwrap(),
+            "HEAD",
+        ],
+    );
+
+    let first = spawn_ctl(&repo.path, &["plan", "claim", "T-RACE"]);
+    let second = spawn_ctl(&linked_path, &["plan", "claim", "T-RACE"]);
+    let results = [wait_ctl(first), wait_ctl(second)];
+    let winners: Vec<_> = results.iter().filter(|(code, _, _)| *code == 0).collect();
+    assert_eq!(winners.len(), 1, "claim results: {results:?}");
+    let loser = results.iter().find(|(code, _, _)| *code != 0).unwrap();
+    assert!(matches!(loser.0, 1 | 2), "claim results: {results:?}");
+    assert!(
+        !loser.2.is_empty(),
+        "losing process must report its conflict"
+    );
+
+    let (root_code, root_status, root_error) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(root_code, 0, "stderr: {root_error}");
+    let (linked_code, linked_status, linked_error) =
+        run_ctl(&linked_path, &["plan", "status"], None);
+    assert_eq!(linked_code, 0, "stderr: {linked_error}");
+    assert!(root_status.contains("[CLAIMED:in_progress] T-RACE"));
+    assert!(linked_status.contains("[CLAIMED:in_progress] T-RACE"));
+
+    let root_owner_marker = format!("worktree={} |", repo.path.display());
+    let (owner_path, non_owner_path) = if root_status.contains(&root_owner_marker) {
+        (&repo.path, &linked_path)
+    } else {
+        (&linked_path, &repo.path)
+    };
+    let (code, _, stderr) = run_ctl(non_owner_path, &["plan", "release", "T-RACE"], None);
+    assert_eq!(code, 2, "stderr: {stderr}");
+    let (code, _, stderr) = run_ctl(owner_path, &["plan", "release", "T-RACE"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+
+    run_git(
+        &repo.path,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            linked_path.to_str().unwrap(),
+        ],
+    );
+}
+
+#[test]
+fn expired_claims_are_visible_and_reclaimable_but_progress_does_not_revive_them() {
+    let repo = TempRepo::new("claim-expiry");
+    fs::create_dir_all(repo.path.join("docs").join("tasks")).unwrap();
+    fs::write(
+        repo.path.join("docs").join("tasks").join("T-STALE.md"),
+        "---\nid: T-STALE\ntitle: Expired claim\npriority: P1\nstatus: ready\nupdated: 2026-12-10\nsummary: Verify expiry handling\n---\n",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-STALE"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+
+    let refname = "refs/agent-ctl/claims/v1/542d5354414c45";
+    let old_oid = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", refname])
+            .current_dir(&repo.path)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    let expired = serde_json::json!({
+        "version": 1,
+        "taskId": "T-STALE",
+        "generation": "expired-generation",
+        "revision": "expired-revision",
+        "entry": {
+            "worktree": repo.path.to_string_lossy(),
+            "host": "test-host",
+            "liveStatus": "in_progress",
+            "claimedAtUtc": "2026-12-01T00:00:00Z",
+            "updatedAtUtc": "2026-12-01T00:00:00Z",
+            "expiresAtUtc": "2026-12-02T00:00:00Z",
+            "note": "",
+            "checks": []
+        }
+    })
+    .to_string();
+    let new_oid = git_blob_oid(&repo.path, expired.as_bytes());
+    run_git_with_input(
+        &repo.path,
+        &["update-ref", "--stdin"],
+        format!("update {refname} {new_oid} {old_oid}\n").as_bytes(),
+    );
+
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("[EXPIRED] T-STALE"));
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["plan", "progress", "T-STALE", "--check", "must not revive"],
+        None,
+    );
+    assert_eq!(code, 2, "stderr: {stderr}");
+    assert!(stderr.contains("has expired"));
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "plan",
+            "progress",
+            "T-STALE",
+            "--force",
+            "--check",
+            "force must not revive",
+        ],
+        None,
+    );
+    assert_eq!(code, 2, "stderr: {stderr}");
+    assert!(stderr.contains("has expired"));
+
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-STALE"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("[CLAIMED:in_progress] T-STALE"));
+    assert!(!stdout.contains("[EXPIRED] T-STALE"));
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "plan",
+            "claim",
+            "T-HUGE",
+            "--force",
+            "--ttl-minutes",
+            "9223372036854775807",
+        ],
+        None,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("TTL is too large"));
+}
+
+#[test]
+fn legacy_and_corrupt_claim_state_fail_closed() {
+    let repo = TempRepo::new("claim-corrupt");
+    let legacy = repo.path.join(".git").join("agent-claims.json");
+    fs::write(&legacy, "{\"version\":1,\"claims\":{}}").unwrap();
+
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-OLD", "--force"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("legacy claims state exists"));
+    assert_eq!(
+        fs::read_to_string(&legacy).unwrap(),
+        "{\"version\":1,\"claims\":{}}"
+    );
+    fs::remove_file(legacy).unwrap();
+    let legacy_lock = repo.path.join(".git").join("agent-claims.lock");
+    fs::write(&legacy_lock, "old writer lock").unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("legacy claims state exists"));
+    assert_eq!(fs::read_to_string(&legacy_lock).unwrap(), "old writer lock");
+    fs::remove_file(legacy_lock).unwrap();
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "plan",
+            "progress",
+            "T-MISSING",
+            "--check",
+            "must not create",
+        ],
+        None,
+    );
+    assert_eq!(code, 2);
+    assert!(stderr.contains("has no claim"));
+
+    let refname = "refs/agent-ctl/claims/v1/542d434f5252555054";
+    let corrupt_oid = git_blob_oid(
+        &repo.path,
+        br#"{"version":1,"taskId":"T-CORRUPT","futureField":true}"#,
+    );
+    run_git_with_input(
+        &repo.path,
+        &["update-ref", "--stdin"],
+        format!("create {refname} {corrupt_oid}\n").as_bytes(),
+    );
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("invalid or incompatible JSON"));
+}
+
+#[test]
+fn unsupported_claim_schemas_and_non_blob_refs_fail_closed() {
+    let repo = TempRepo::new("claim-git-errors");
+    let schema_ref = "refs/agent-ctl/claims/v1/542d534348454d41";
+    let incompatible = serde_json::json!({
+        "version": 2,
+        "taskId": "T-SCHEMA",
+        "generation": "generation",
+        "revision": "revision",
+        "entry": {
+            "worktree": repo.path.to_string_lossy(),
+            "host": "test-host",
+            "liveStatus": "in_progress",
+            "claimedAtUtc": "2026-12-01T00:00:00Z",
+            "updatedAtUtc": "2026-12-01T00:00:00Z",
+            "expiresAtUtc": "2099-12-02T00:00:00Z",
+            "note": "",
+            "checks": []
+        }
+    })
+    .to_string();
+    let schema_oid = git_blob_oid(&repo.path, incompatible.as_bytes());
+    run_git_with_input(
+        &repo.path,
+        &["update-ref", "--stdin"],
+        format!("create {schema_ref} {schema_oid}\n").as_bytes(),
+    );
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("unsupported schema version 2"));
+    run_git_with_input(
+        &repo.path,
+        &["update-ref", "--stdin"],
+        format!("delete {schema_ref} {schema_oid}\n").as_bytes(),
+    );
+
+    let tree_oid = run_git_with_input(
+        &repo.path,
+        &["hash-object", "-w", "-t", "tree", "--stdin"],
+        b"",
+    );
+    let invalid_object_ref = repo
+        .path
+        .join(".git")
+        .join("refs")
+        .join("agent-ctl")
+        .join("claims")
+        .join("v1")
+        .join("542d54524545");
+    fs::create_dir_all(invalid_object_ref.parent().unwrap()).unwrap();
+    fs::write(invalid_object_ref, format!("{tree_oid}\n")).unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("git cat-file blob"));
 }
 
 #[test]

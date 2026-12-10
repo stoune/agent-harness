@@ -20,7 +20,7 @@ flowchart LR
         Core["Tier 1: Core Pack\nAGENTS.md, harness.toml,\nguardrails.json, .githooks/"]
         Packs["Tier 2: Capability Packs\nKotlin | Rust | Python | TS | IaC | UI"]
         Plan["Simplified Plan (lite)\ndocs/tasks/<ID>.md + docs/decisions.md"]
-        Claims["$GIT_COMMON_DIR/\nagent-claims.json (untracked)"]
+        Claims["refs/agent-ctl/claims/v1/<hex-task-id>\nGit common dir"]
     end
 
     Skills -->|copier copy / update| Tpl
@@ -29,7 +29,7 @@ flowchart LR
     Tpl --> Plan
     Bin -->|preToolUse / sessionStart / .githooks| Core
     Bin -->|new / claim / sync / validate| Plan
-    Bin -->|cross-worktree lock| Claims
+    Bin -->|expected-old CAS| Claims
 ```
 
 | Tier | Location | Scope |
@@ -59,7 +59,7 @@ flowchart LR
 | `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, `.opencode/opencode.json` for OpenCode skills and instructions, and `.codex/hooks.json` plus `.agents/skills/` for Codex hooks and project skills. |
 | `docs_language` | `str` (`en`) | Localized `README.md` / `docs/` | Generates `.github/instructions/documentation.instructions.md` for all languages. Rules are in English; human docs use `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Optional | Interactive agent chat language (`inherit`, `en`, `uk`, etc.). |
-| `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + untracked claims in `$GIT_COMMON_DIR/agent-claims.json`. |
+| `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + shared Git-ref claims under `refs/agent-ctl/claims/`. |
 | `protected_branches` | `str` (`main, master`) | Default branches | Branches guarded by `preToolUse` against direct switches and force mutations. |
 | `include_copilot_coauthor` | `bool` (`false`) | None | Writes `guardrails.include_copilot_coauthor` to `.github/harness.toml`; the `commit-msg` hook removes the exact Copilot co-author trailer from new commits when disabled. |
 
@@ -136,7 +136,13 @@ agent-ctl plan sync [--check] [--from-index]
 ```
 
 - Tasks live in isolated `docs/tasks/<ID>.md` files so parallel agents across `git worktree` checkouts avoid merge conflicts.
-- Live session claims (`claim` / `progress` / `release`) reside in `$GIT_COMMON_DIR/agent-claims.json` outside Git tracking.
+- Claims (`claim` / `progress` / `release`) are blobs referenced by `refs/agent-ctl/claims/v1/<hex-task-id>`. `git update-ref` with the previously read OID atomically rejects a stale concurrent update within one clone.
+- `status` reports expired refs separately. Expiry uses the local clock when a command runs; TTL is not a strict lease, and claims do not prevent file writes. Refs are shared across linked worktrees only in this clone; Git does not hide them, and an explicit refspec or mirror can transfer them.
+- The owner is a worktree path, not a session or authenticated identity. `--force` bypasses this check; it is not authorization or file-write protection.
+- A corrupt ref/blob, unknown schema version, or unknown field produces an explicit error; commands do not treat it as an unclaimed task. `progress` does not create or revive a claim, even with `--force`: run `claim` first. An expired claim can be reclaimed with `claim`; `release` of an expired claim uses the expected OID.
+- One corrupt or incompatible claim blocks all claim commands. To recover, stop all writers, preserve the ref/blob OID outside the repository, inspect the exact ref and its OID, then delete only that ref with `git update-ref -d <exact-ref> <expected-old-oid>` (for example, `git update-ref -d refs/agent-ctl/claims/v1/<hex-task-id> <expected-old-oid>`). Check `agent-ctl plan status` afterward. Do not remove a ref automatically when its contents are unknown.
+- If legacy JSON appears between the checks after a CAS, the command reports an error even though the ref may already have changed. Do not retry the mutation blindly: stop old writers, inspect both refs and the legacy file, then restore one consistent state.
+- Migration from the old `agent-claims.json` is not automatic and does not import temporary claims; re-claim needed tasks after the maintenance window. Stop every old writer in every worktree, copy and verify a backup outside the Git common directory, then retire the old claims. Only after confirming that no process is running, remove the legacy JSON and lock, start the new CLI, and check `agent-ctl plan status` before resuming work. The new CLI refuses to operate while it sees a legacy file or lock. Old binaries ignore refs and can recreate the JSON file, so do not run them alongside the new CLI. A later new-CLI command detects a legacy file but cannot eliminate a race with an old writer started after that check.
 - `.githooks/pre-commit` runs `plan sync --from-index` and `plan validate` automatically when task cards or the index are staged.
 - `.githooks/pre-push` allows only `main`, `feature/*`, and `bug/*` refs as both the local source and remote destination. It rejects tags, deletions, and refs such as `refs/agents/*`. This client-side check can be bypassed with `git push --no-verify` or by disabling hooks; use server-side rules for enforcement that clients cannot bypass.
 

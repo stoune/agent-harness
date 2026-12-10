@@ -111,7 +111,13 @@ pub fn cmd_session_start_for_host(repo_root: &Path, host: HookHost) -> i32 {
     let label = config.project_label(repo_root);
     let branch = git::current_branch(repo_root);
     let linked_wt = git::is_linked_worktree(repo_root);
-    let claims = plan::load_active_claims(repo_root);
+    let claims = match plan::load_active_claims(repo_root) {
+        Ok(claims) => claims,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
 
     let plans = config.resolved_plans(repo_root);
     let ready_ids: Vec<String> = match plan::load_tasks_from_disk(&plans) {
