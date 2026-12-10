@@ -151,4 +151,4 @@ Ukraine is defending itself against a full-scale invasion. If you can, please
 support the Armed Forces of Ukraine by donating to
 [Come Back Alive (Повернись живим)](https://savelife.in.ua/en/donate-en/).
 
-Слава Україні! Героям слава! (Glory to Ukraine! Glory to the Heroes!)
+Glory to Ukraine! Glory to the Heroes! (Слава Україні! Героям слава!)
