@@ -136,6 +136,8 @@ agent-ctl plan sync [--check] [--from-index]
 ```
 
 - Tasks live in isolated `docs/tasks/<ID>.md` files so parallel agents across `git worktree` checkouts avoid merge conflicts.
+- `plan new` also checks cards in `docs/archive/tasks/` and does not reuse their IDs. An unreadable or invalid archived card causes an explicit error.
+- Creating a card requires file system support for hard links. Overwrite protection does not guarantee unique IDs when cards are created concurrently in different plans or worktrees.
 - Claims (`claim` / `progress` / `release`) are blobs referenced by `refs/agent-ctl/claims/v1/<hex-task-id>`. `git update-ref` with the previously read OID atomically rejects a stale concurrent update within one clone.
 - `status` reports expired refs separately. Expiry uses the local clock when a command runs; TTL is not a strict lease, and claims do not prevent file writes. Refs are shared across linked worktrees only in this clone; Git does not hide them, and an explicit refspec or mirror can transfer them.
 - The owner is a worktree path, not a session or authenticated identity. `--force` bypasses this check; it is not authorization or file-write protection.

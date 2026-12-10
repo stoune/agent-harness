@@ -118,6 +118,21 @@ fn run_ctl(dir: &Path, args: &[&str], stdin_data: Option<&str>) -> (i32, String,
     run_ctl_with_env(dir, args, stdin_data, &[])
 }
 
+fn write_archive_card(repo: &TempRepo, id: &str, plan: Option<&str>) {
+    let archive_dir = repo.path.join("docs").join("archive").join("tasks");
+    fs::create_dir_all(&archive_dir).unwrap();
+    let plan_line = plan
+        .map(|plan| format!("plan: {plan}\n"))
+        .unwrap_or_default();
+    fs::write(
+        archive_dir.join(format!("{id}.md")),
+        format!(
+            "---\nid: {id}\n{plan_line}title: Archived task\npriority: P1\nstatus: done\nupdated: 2026-11-28\nsummary: Archived task\n---\n"
+        ),
+    )
+    .unwrap();
+}
+
 #[test]
 fn privacy_help_explains_exceptions_without_a_repository() {
     let dir = std::env::temp_dir().join(format!(
@@ -550,6 +565,220 @@ fn end_to_end_single_plan_sync_claims_and_session_start() {
 
     let (code, _, _) = run_ctl(&repo.path, &["plan", "release", "T-002"], None);
     assert_eq!(code, 0);
+}
+
+#[test]
+fn plan_new_uses_largest_archived_sequential_id() {
+    let repo = TempRepo::new("new-archive-max");
+    write_archive_card(&repo, "T-009", None);
+    write_archive_card(&repo, "T-120", None);
+
+    let (code, stdout, stderr) = run_ctl(&repo.path, &["plan", "new", "Next task"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("docs/tasks/T-121.md"));
+    assert!(repo
+        .path
+        .join("docs")
+        .join("tasks")
+        .join("T-121.md")
+        .is_file());
+}
+
+#[test]
+fn plan_new_rejects_an_explicit_archived_id() {
+    let repo = TempRepo::new("new-archive-explicit");
+    write_archive_card(&repo, "T-042", None);
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["plan", "new", "Next task", "--id", "T-042"],
+        None,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("T-042"));
+    assert!(stderr.contains("docs/archive/tasks"));
+    assert!(!repo
+        .path
+        .join("docs")
+        .join("tasks")
+        .join("T-042.md")
+        .exists());
+}
+
+#[test]
+fn plan_new_allows_a_missing_archive_directory() {
+    let repo = TempRepo::new("new-archive-missing");
+
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "new", "First task"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(repo
+        .path
+        .join("docs")
+        .join("tasks")
+        .join("T-001.md")
+        .is_file());
+}
+
+#[test]
+fn plan_new_reports_archive_access_and_card_data_errors() {
+    let inaccessible = TempRepo::new("new-archive-read-error");
+    fs::create_dir_all(inaccessible.path.join("docs").join("archive")).unwrap();
+    fs::write(
+        inaccessible.path.join("docs").join("archive").join("tasks"),
+        "not a directory",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&inaccessible.path, &["plan", "new", "Next task"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("failed to read archive directory"));
+
+    let invalid_parent = TempRepo::new("new-archive-invalid-parent");
+    fs::create_dir_all(invalid_parent.path.join("docs")).unwrap();
+    fs::write(
+        invalid_parent.path.join("docs").join("archive"),
+        "not a directory",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&invalid_parent.path, &["plan", "new", "Next task"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("archive path"));
+    assert!(stderr.contains("is not a directory"));
+
+    let malformed = TempRepo::new("new-archive-invalid-card");
+    let archive_dir = malformed.path.join("docs").join("archive").join("tasks");
+    fs::create_dir_all(&archive_dir).unwrap();
+    fs::write(
+        archive_dir.join("T-007.md"),
+        "---\nid: T-008\ntitle: Archived task\npriority: P1\nstatus: done\nupdated: 2026-11-28\nsummary: Archived task\n---\n",
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&malformed.path, &["plan", "new", "Next task"], None);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("filename stem \"T-007\" must match id \"T-008\""));
+}
+
+#[test]
+fn plan_new_checks_archive_ids_across_multiple_plans() {
+    let repo = TempRepo::new("new-archive-multi-plan");
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(
+        repo.path.join(".github").join("harness.toml"),
+        "[project]\nuse_sharded_roadmap = true\n\n[plans.alpha]\nindex = \"docs/alpha/roadmap.md\"\ntasks_dir = \"docs/alpha/tasks\"\n\n[plans.beta]\nindex = \"docs/beta/roadmap.md\"\ntasks_dir = \"docs/beta/tasks\"\n",
+    )
+    .unwrap();
+    write_archive_card(&repo, "T-014", Some("alpha"));
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "plan",
+            "new",
+            "Next task",
+            "--plan",
+            "beta",
+            "--id",
+            "T-014",
+        ],
+        None,
+    );
+    assert_eq!(code, 1);
+    assert!(stderr.contains("already exists"));
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["plan", "new", "Next task", "--plan", "beta"],
+        None,
+    );
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(repo
+        .path
+        .join("docs")
+        .join("beta")
+        .join("tasks")
+        .join("T-015.md")
+        .is_file());
+    assert!(!repo
+        .path
+        .join("docs")
+        .join("alpha")
+        .join("tasks")
+        .join("T-015.md")
+        .exists());
+}
+
+#[test]
+fn concurrent_plan_new_publishes_without_overwriting_cards() {
+    let automatic = TempRepo::new("new-concurrent-auto");
+    let first = spawn_ctl(&automatic.path, &["plan", "new", "First concurrent task"]);
+    let second = spawn_ctl(&automatic.path, &["plan", "new", "Second concurrent task"]);
+    let first_result = wait_ctl(first);
+    let second_result = wait_ctl(second);
+    assert!(first_result.0 == 0 || second_result.0 == 0);
+    if first_result.0 == 0 && second_result.0 == 0 {
+        let first_card =
+            fs::read_to_string(automatic.path.join("docs").join("tasks").join("T-001.md")).unwrap();
+        let second_card =
+            fs::read_to_string(automatic.path.join("docs").join("tasks").join("T-002.md")).unwrap();
+        assert!(first_card.contains("id: T-001"));
+        assert!(second_card.contains("id: T-002"));
+        assert_ne!(
+            first_card.contains("First concurrent task"),
+            second_card.contains("First concurrent task")
+        );
+    } else {
+        let loser_result = if first_result.0 == 0 {
+            second_result
+        } else {
+            first_result
+        };
+        assert_eq!(loser_result.0, 1);
+        assert!(loser_result.2.contains("generated task id"));
+        assert!(automatic
+            .path
+            .join("docs")
+            .join("tasks")
+            .join("T-001.md")
+            .is_file());
+        assert!(!automatic
+            .path
+            .join("docs")
+            .join("tasks")
+            .join("T-002.md")
+            .exists());
+    }
+
+    let explicit = TempRepo::new("new-concurrent-explicit");
+    let first = spawn_ctl(
+        &explicit.path,
+        &["plan", "new", "First explicit task", "--id", "T-SHARED"],
+    );
+    let second = spawn_ctl(
+        &explicit.path,
+        &["plan", "new", "Second explicit task", "--id", "T-SHARED"],
+    );
+    let first_result = wait_ctl(first);
+    let second_result = wait_ctl(second);
+    assert_ne!(first_result.0, second_result.0);
+    let winner_title = if first_result.0 == 0 {
+        "First explicit task"
+    } else {
+        "Second explicit task"
+    };
+    let loser_result = if first_result.0 == 0 {
+        second_result
+    } else {
+        first_result
+    };
+    assert_eq!(loser_result.0, 1);
+    assert!(loser_result.2.contains("already exists"));
+    let card =
+        fs::read_to_string(explicit.path.join("docs").join("tasks").join("T-SHARED.md")).unwrap();
+    assert!(card.contains(winner_title));
+    assert!(!card.contains(if winner_title == "First explicit task" {
+        "Second explicit task"
+    } else {
+        "First explicit task"
+    }));
 }
 
 #[test]

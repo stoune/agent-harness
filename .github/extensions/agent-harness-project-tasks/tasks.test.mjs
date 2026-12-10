@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import fsPromises from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { renderPage } from "./page.mjs";
-import { listTasks, TaskStoreError, updateTaskStatus } from "./tasks.mjs";
+import { archiveTask, listTasks, TaskStoreError, updateTaskStatus } from "./tasks.mjs";
 
 async function createWorkspace(t) {
     const root = await mkdtemp(join(tmpdir(), "agent-harness-task-canvas-"));
@@ -134,4 +135,239 @@ test("rejects a stale revision even when the status did not change", async (t) =
     const saved = await updateTaskStatus(root, current.id, current.status, "blocked", current.revision);
     assert.notEqual(saved.revision, current.revision);
     assert.equal(saved.revision, (await listTasks(root))[0].revision);
+});
+
+test("archive write failure after a partial temporary write preserves the source and publishes no archive", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const archiveDirectory = join(root, "docs", "archive", "tasks");
+    const originalOpen = fsPromises.open;
+
+    fsPromises.open = async (path, ...args) => {
+        const handle = await originalOpen(path, ...args);
+        if (!String(path).endsWith(".tmp")) {
+            return handle;
+        }
+        return {
+            writeFile: async (contents, ...writeArgs) => {
+                await handle.writeFile(contents.slice(0, Math.ceil(contents.length / 2)), ...writeArgs);
+                const error = new Error("injected partial write failure");
+                error.code = "EIO";
+                throw error;
+            },
+            sync: () => handle.sync(),
+            close: () => handle.close(),
+        };
+    };
+    t.after(() => {
+        fsPromises.open = originalOpen;
+    });
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError
+            && error.code === "STORAGE_ERROR"
+            && /injected partial write failure/.test(error.message),
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    await assert.rejects(readFile(join(archiveDirectory, "T-901.md")), { code: "ENOENT" });
+    assert.deepEqual(await readdir(archiveDirectory), []);
+});
+
+test("archive refuses an occupied destination without replacing it or removing the source", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    const archived = "existing archive content\n";
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const archiveDirectory = join(root, "docs", "archive", "tasks");
+    await mkdir(archiveDirectory, { recursive: true });
+    const target = join(archiveDirectory, "T-901.md");
+    await writeFile(target, archived, "utf8");
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError && error.code === "CONFLICT",
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.equal(await readFile(target, "utf8"), archived);
+    assert.deepEqual(await readdir(archiveDirectory), ["T-901.md"]);
+});
+
+test("archive reports an error when it cannot read an existing destination", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    const archived = "existing archive content\n";
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const archiveDirectory = join(root, "docs", "archive", "tasks");
+    await mkdir(archiveDirectory, { recursive: true });
+    const target = join(archiveDirectory, "T-901.md");
+    await writeFile(target, archived, "utf8");
+    const originalReadFile = fsPromises.readFile;
+    fsPromises.readFile = async (path, ...args) => {
+        if (String(path) === target) {
+            const error = new Error("injected archive read failure");
+            error.code = "EACCES";
+            throw error;
+        }
+        return originalReadFile(path, ...args);
+    };
+    t.after(() => {
+        fsPromises.readFile = originalReadFile;
+    });
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError
+            && error.code === "STORAGE_ERROR"
+            && /Cannot verify existing archive/.test(error.message),
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.equal(await readFile(target, "utf8"), archived);
+    assert.deepEqual(await readdir(archiveDirectory), ["T-901.md"]);
+});
+
+test("archive publication does not overwrite a destination created concurrently", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    const competingContent = "created by a competing archive operation\n";
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const archiveDirectory = join(root, "docs", "archive", "tasks");
+    const target = join(archiveDirectory, "T-901.md");
+    const originalLink = fsPromises.link;
+    fsPromises.link = async (temporaryPath, targetPath) => {
+        await writeFile(targetPath, competingContent, "utf8");
+        return originalLink(temporaryPath, targetPath);
+    };
+    t.after(() => {
+        fsPromises.link = originalLink;
+    });
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError && error.code === "CONFLICT",
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.equal(await readFile(target, "utf8"), competingContent);
+    assert.deepEqual(await readdir(archiveDirectory), ["T-901.md"]);
+});
+
+test("archive retry succeeds after original removal failed once", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const target = join(root, "docs", "archive", "tasks", "T-901.md");
+    const originalUnlink = fsPromises.unlink;
+    let failSourceRemoval = true;
+    fsPromises.unlink = async (path, ...args) => {
+        if (String(path) === source && failSourceRemoval) {
+            failSourceRemoval = false;
+            const error = new Error("injected source removal failure");
+            error.code = "EPERM";
+            throw error;
+        }
+        return originalUnlink(path, ...args);
+    };
+    t.after(() => {
+        fsPromises.unlink = originalUnlink;
+    });
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError
+            && error.code === "STORAGE_ERROR"
+            && /complete archive retained/.test(error.message),
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.equal(await readFile(target, "utf8"), original);
+
+    assert.deepEqual(await archiveTask(root, task.id, task.revision), { id: task.id, archived: true });
+    await assert.rejects(readFile(source), { code: "ENOENT" });
+    assert.equal(await readFile(target, "utf8"), original);
+    assert.deepEqual(await readdir(join(root, "docs", "archive", "tasks")), ["T-901.md"]);
+});
+
+test("archive succeeds if the source disappears after publishing the complete copy", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const target = join(root, "docs", "archive", "tasks", "T-901.md");
+    const originalUnlink = fsPromises.unlink;
+    fsPromises.unlink = async (path, ...args) => {
+        if (String(path) === source) {
+            await originalUnlink(path, ...args);
+            const error = new Error("source was removed concurrently");
+            error.code = "ENOENT";
+            throw error;
+        }
+        return originalUnlink(path, ...args);
+    };
+    t.after(() => {
+        fsPromises.unlink = originalUnlink;
+    });
+
+    assert.deepEqual(await archiveTask(root, task.id, task.revision), { id: task.id, archived: true });
+    await assert.rejects(readFile(source), { code: "ENOENT" });
+    assert.equal(await readFile(target, "utf8"), original);
+    assert.deepEqual(await readdir(join(root, "docs", "archive", "tasks")), ["T-901.md"]);
+});
+
+test("archive reports temporary cleanup failures alongside the write failure", async (t) => {
+    const { root, taskDirectory } = await createWorkspace(t);
+    const source = join(taskDirectory, "T-901.md");
+    const original = taskCard("done");
+    await writeFile(source, original, "utf8");
+    const [task] = await listTasks(root);
+    const originalOpen = fsPromises.open;
+    const originalUnlink = fsPromises.unlink;
+
+    fsPromises.open = async (path, ...args) => {
+        const handle = await originalOpen(path, ...args);
+        if (!String(path).endsWith(".tmp")) {
+            return handle;
+        }
+        return {
+            writeFile: async () => {
+                const error = new Error("injected write failure");
+                error.code = "EIO";
+                throw error;
+            },
+            sync: () => handle.sync(),
+            close: () => handle.close(),
+        };
+    };
+    fsPromises.unlink = async (path, ...args) => {
+        if (String(path).endsWith(".tmp")) {
+            const error = new Error("injected cleanup failure");
+            error.code = "EPERM";
+            throw error;
+        }
+        return originalUnlink(path, ...args);
+    };
+    t.after(async () => {
+        fsPromises.open = originalOpen;
+        fsPromises.unlink = originalUnlink;
+    });
+
+    await assert.rejects(
+        archiveTask(root, task.id, task.revision),
+        (error) => error instanceof TaskStoreError
+            && error.code === "STORAGE_ERROR"
+            && /injected write failure/.test(error.message)
+            && /temporary file cleanup failed: injected cleanup failure/.test(error.message),
+    );
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.equal((await readdir(join(root, "docs", "archive", "tasks"))).length, 1);
 });

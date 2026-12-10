@@ -24,5 +24,6 @@
 | [`T-019`](./tasks/T-019.md) | `P1` | `done` (2026-12-09) | — | **Add task status filters to project board** — Add task status filters to project board |
 | [`T-021`](./tasks/T-021.md) | `P1` | `done` (2026-12-09) | — | **Make privacy exceptions discoverable** — Make privacy exceptions discoverable |
 | [`T-022`](./tasks/T-022.md) | `P1` | `done` (2026-12-09) | — | **Unify agent-ctl help** — Unify agent-ctl help |
+| [`T-023`](./tasks/T-023.md) | `P1` | `done` (2026-12-11) | — | **Prevent archived task ID reuse and preserve archive integrity** — Prevent archived task ID reuse and preserve archive integrity |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
 <!-- END GENERATED TASKS -->

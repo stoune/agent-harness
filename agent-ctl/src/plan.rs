@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,6 +17,7 @@ const LEGACY_CLAIMS_LOCK: &str = "agent-claims.lock";
 const CLAIM_SCHEMA_VERSION: u32 = 1;
 const MAX_CLAIM_EXPIRY_EPOCH: i64 = 253_402_300_799;
 static CLAIM_NONCE: AtomicU64 = AtomicU64::new(1);
+static NEW_FILE_NONCE: AtomicU64 = AtomicU64::new(1);
 
 pub const BEGIN_MARKER: &str = "<!-- BEGIN GENERATED TASKS -->";
 pub const END_MARKER: &str = "<!-- END GENERATED TASKS -->";
@@ -348,6 +350,102 @@ pub fn load_tasks_from_disk(plans: &[ResolvedPlan]) -> Result<Vec<TaskCard>, Str
         }
     }
     Ok(sort_cards(cards))
+}
+
+fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> {
+    let archive_dir = repo_root.join("docs").join("archive").join("tasks");
+    let entries = match fs::read_dir(&archive_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let archive_parent = archive_dir
+                .parent()
+                .expect("archive directory has a parent");
+            match fs::metadata(archive_parent) {
+                Ok(metadata) if !metadata.is_dir() => {
+                    return Err(format!(
+                        "archive path {} is not a directory",
+                        archive_parent.display()
+                    ));
+                }
+                Err(parent_error) if parent_error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!(
+                        "failed to inspect archive path {}: {parent_error}",
+                        archive_parent.display()
+                    ));
+                }
+                _ => {}
+            }
+            let docs_dir = archive_parent.parent().expect("archive path has a parent");
+            match fs::metadata(docs_dir) {
+                Ok(metadata) if !metadata.is_dir() => {
+                    return Err(format!(
+                        "archive path {} is not a directory",
+                        docs_dir.display()
+                    ));
+                }
+                Err(docs_error) if docs_error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!(
+                        "failed to inspect archive path {}: {docs_error}",
+                        docs_dir.display()
+                    ));
+                }
+                _ => {}
+            }
+            return Ok(BTreeSet::new());
+        }
+        Err(error) => {
+            return Err(format!(
+                "failed to read archive directory {}: {error}",
+                archive_dir.display()
+            ));
+        }
+    };
+
+    let mut ids = BTreeSet::new();
+    let mut seen_ids = BTreeMap::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            format!(
+                "failed to read an entry in archive directory {}: {error}",
+                archive_dir.display()
+            )
+        })?;
+        let path = entry.path();
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+            || path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("README.md"))
+        {
+            continue;
+        }
+
+        let metadata = fs::metadata(&path).map_err(|error| {
+            format!(
+                "failed to inspect archived card {}: {error}",
+                path.display()
+            )
+        })?;
+        if !metadata.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&path)
+            .map_err(|error| format!("failed to read archived card {}: {error}", path.display()))?;
+        let fm = parse_frontmatter_text(&text, &path.display().to_string())?;
+        let expected_plan = fm
+            .scalars
+            .get("plan")
+            .map(|plan| plan.trim().to_string())
+            .filter(|plan| !plan.is_empty())
+            .unwrap_or_default();
+        let card = build_card(fm, &path, &expected_plan, &mut seen_ids)?;
+        ids.insert(card.id);
+    }
+
+    Ok(ids)
 }
 
 fn load_tasks_from_git_index(
@@ -837,6 +935,96 @@ fn claim_expiry(now: i64, ttl_minutes: i64) -> Result<i64, String> {
         return Err("claim expiry is outside the supported timestamp range".to_string());
     }
     Ok(expiry)
+}
+
+#[derive(Debug)]
+enum ExclusiveWriteError {
+    AlreadyExists,
+    Failed(String),
+}
+
+fn cleanup_temp_file(temp: &Path) -> Result<(), String> {
+    fs::remove_file(temp).map_err(|error| {
+        format!(
+            "failed to remove temporary file {}: {error}",
+            temp.display()
+        )
+    })
+}
+
+fn write_lf_new_atomic(
+    target: &Path,
+    content: &str,
+) -> Result<Option<String>, ExclusiveWriteError> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("task-card");
+    let (temp, mut file) = (0..100)
+        .find_map(|_| {
+            let nonce = NEW_FILE_NONCE.fetch_add(1, Ordering::Relaxed);
+            let temp = parent.join(format!(".{file_name}.{}.{}.tmp", std::process::id(), nonce));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+            {
+                Ok(file) => Some(Ok((temp, file))),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(ExclusiveWriteError::Failed(format!(
+                    "failed to create temporary file {}: {error}",
+                    temp.display()
+                )))),
+            }
+        })
+        .unwrap_or_else(|| {
+            Err(ExclusiveWriteError::Failed(
+                "failed to allocate a unique temporary file name".to_string(),
+            ))
+        })?;
+
+    if let Err(error) = file
+        .write_all(content.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let cleanup = cleanup_temp_file(&temp).err();
+        let detail = cleanup
+            .map(|cleanup| format!("{error}; {cleanup}"))
+            .unwrap_or_else(|| error.to_string());
+        return Err(ExclusiveWriteError::Failed(format!(
+            "failed to write temporary file {}: {detail}",
+            temp.display()
+        )));
+    }
+    drop(file);
+
+    match fs::hard_link(&temp, target) {
+        Ok(()) => match cleanup_temp_file(&temp) {
+            Ok(()) => Ok(None),
+            Err(error) => Ok(Some(format!("created {} but {error}", target.display()))),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            match cleanup_temp_file(&temp) {
+                Ok(()) => Err(ExclusiveWriteError::AlreadyExists),
+                Err(cleanup) => Err(ExclusiveWriteError::Failed(format!(
+                    "task card already exists at {}; {cleanup}",
+                    target.display()
+                ))),
+            }
+        }
+        Err(error) => {
+            let cleanup = cleanup_temp_file(&temp).err();
+            let detail = cleanup
+                .map(|cleanup| format!("{error}; {cleanup}"))
+                .unwrap_or_else(|| error.to_string());
+            Err(ExclusiveWriteError::Failed(format!(
+                "failed to publish {}: {detail}",
+                target.display()
+            )))
+        }
+    }
 }
 
 pub fn write_lf_atomic(target: &Path, content: &str) -> Result<(), String> {
@@ -1336,6 +1524,13 @@ pub fn cmd_new_task(repo_root: &Path, config: &HarnessConfig, opts: &NewTaskOpti
             return 1;
         }
     };
+    let archived_task_ids = match load_archived_task_ids(repo_root) {
+        Ok(ids) => ids,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
 
     let task_id = match &opts.id {
         Some(raw) => {
@@ -1350,13 +1545,22 @@ pub fn cmd_new_task(repo_root: &Path, config: &HarnessConfig, opts: &NewTaskOpti
                 );
                 return 1;
             }
-            if existing_cards.iter().any(|c| c.id == trimmed) {
-                eprintln!("ERROR: task id {trimmed:?} already exists.");
+            if existing_cards.iter().any(|card| card.id == trimmed)
+                || archived_task_ids.contains(trimmed)
+            {
+                eprintln!(
+                    "ERROR: task id {trimmed:?} already exists in active tasks or docs/archive/tasks."
+                );
                 return 1;
             }
             trimmed.to_string()
         }
-        None => next_sequential_task_id(&existing_cards),
+        None => next_sequential_task_id(
+            existing_cards
+                .iter()
+                .map(|card| card.id.as_str())
+                .chain(archived_task_ids.iter().map(String::as_str)),
+        ),
     };
 
     if let Err(e) = fs::create_dir_all(&target_plan.tasks_dir) {
@@ -1364,12 +1568,6 @@ pub fn cmd_new_task(repo_root: &Path, config: &HarnessConfig, opts: &NewTaskOpti
             "ERROR: failed to create {}: {e}",
             target_plan.tasks_dir.display()
         );
-        return 1;
-    }
-
-    let card_path = target_plan.tasks_dir.join(format!("{task_id}.md"));
-    if card_path.exists() {
-        eprintln!("ERROR: card already exists at {}", card_path.display());
         return 1;
     }
 
@@ -1388,8 +1586,10 @@ pub fn cmd_new_task(repo_root: &Path, config: &HarnessConfig, opts: &NewTaskOpti
         String::new()
     };
 
-    let content = format!(
-        "---\n\
+    let card_path = {
+        let card_path = target_plan.tasks_dir.join(format!("{task_id}.md"));
+        let content = format!(
+            "---\n\
 id: {task_id}\n\
 {plan_line}title: {}\n\
 priority: {}\n\
@@ -1408,16 +1608,34 @@ summary: {}\n\
 ## Acceptance Checks\n\n\
 - [ ] Targeted unit or integration test passes.\n\
 - [ ] Fast preflight gates (`Invoke-FastGates.ps1` / `fast-gates.sh`) pass.\n",
-        yaml_quote_if_needed(title_clean),
-        opts.priority,
-        opts.status,
-        yaml_quote_if_needed(summary_clean)
-    );
+            yaml_quote_if_needed(title_clean),
+            opts.priority,
+            opts.status,
+            yaml_quote_if_needed(summary_clean)
+        );
 
-    if let Err(e) = write_lf_atomic(&card_path, &content) {
-        eprintln!("ERROR: {e}");
-        return 1;
-    }
+        match write_lf_new_atomic(&card_path, &content) {
+            Ok(Some(warning)) => {
+                eprintln!("WARNING: {warning}");
+                card_path
+            }
+            Ok(None) => card_path,
+            Err(ExclusiveWriteError::AlreadyExists) => {
+                if opts.id.is_some() {
+                    eprintln!("ERROR: card already exists at {}", card_path.display());
+                } else {
+                    eprintln!(
+                        "ERROR: generated task id {task_id:?} conflicted during creation; retry `plan new`."
+                    );
+                }
+                return 1;
+            }
+            Err(ExclusiveWriteError::Failed(error)) => {
+                eprintln!("ERROR: {error}");
+                return 1;
+            }
+        }
+    };
 
     let rel_card = git::to_repo_posix(repo_root, &card_path)
         .unwrap_or_else(|_| card_path.display().to_string());
@@ -1429,14 +1647,10 @@ summary: {}\n\
     0
 }
 
-fn next_sequential_task_id(existing_cards: &[TaskCard]) -> String {
+fn next_sequential_task_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> String {
     let mut max_num = 0u32;
-    for card in existing_cards {
-        if let Some(num_str) = card
-            .id
-            .strip_prefix("T-")
-            .or_else(|| card.id.strip_prefix("t-"))
-        {
+    for id in ids {
+        if let Some(num_str) = id.strip_prefix("T-").or_else(|| id.strip_prefix("t-")) {
             if let Ok(n) = num_str.parse::<u32>() {
                 if n > max_num {
                     max_num = n;
@@ -1467,6 +1681,54 @@ fn paths_equal_platform(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusive_atomic_publication_allows_only_one_concurrent_writer() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-workspaces")
+            .join(format!(
+                "atomic-new-{}-{}",
+                std::process::id(),
+                NEW_FILE_NONCE.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir_all(&root).expect("create test directory");
+        let target = root.join("T-SHARED.md");
+        let writers = 12;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(writers));
+        let handles: Vec<_> = (0..writers)
+            .map(|writer| {
+                let target = target.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    write_lf_new_atomic(&target, &format!("writer-{writer}"))
+                })
+            })
+            .collect();
+
+        let mut published = 0;
+        let mut conflicts = 0;
+        for handle in handles {
+            match handle.join().expect("writer thread") {
+                Ok(_) => published += 1,
+                Err(ExclusiveWriteError::AlreadyExists) => conflicts += 1,
+                Err(ExclusiveWriteError::Failed(error)) => panic!("{error}"),
+            }
+        }
+
+        assert_eq!(published, 1);
+        assert_eq!(conflicts, writers - 1);
+        assert!(fs::read_to_string(&target)
+            .expect("read published card")
+            .starts_with("writer-"));
+        let entries: Vec<_> = fs::read_dir(&root)
+            .expect("read test directory")
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(entries.len(), 1, "temporary files must be cleaned up");
+        fs::remove_dir_all(root).expect("remove test directory");
+    }
 
     #[test]
     fn parses_task_frontmatter_and_inline_list() {

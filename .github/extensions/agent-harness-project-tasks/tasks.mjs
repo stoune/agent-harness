@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import fsPromises from "node:fs/promises";
 import { mkdir, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -327,20 +328,105 @@ export async function archiveTask(workspaceRoot, id, expectedRevision) {
         if (current.status !== "done") {
             throw new TaskStoreError("INVALID_INPUT", "Only done tasks can be archived.", 400);
         }
+
+        const temporaryPath = join(
+            archiveDirectory,
+            `.${id}.${process.pid}.${randomUUID()}.tmp`,
+        );
+        let handle;
+        let stage = "temporary archive";
         try {
             await mkdir(archiveDirectory, { recursive: true });
-            await writeFile(target, text, { encoding: "utf8", flag: "wx" });
-        } catch (error) {
-            if (error.code === "EEXIST") {
-                throw new TaskStoreError("CONFLICT", `Archive already contains ${id}.md.`, 409);
+            handle = await fsPromises.open(temporaryPath, "wx");
+            await handle.writeFile(text, "utf8");
+            await handle.sync();
+            await handle.close();
+            handle = undefined;
+
+            stage = "archive publication";
+            try {
+                await fsPromises.link(temporaryPath, target);
+            } catch (error) {
+                if (error.code !== "EEXIST") {
+                    throw error;
+                }
+                let existingText;
+                try {
+                    existingText = await fsPromises.readFile(target, "utf8");
+                } catch (readError) {
+                    throw new TaskStoreError(
+                        "STORAGE_ERROR",
+                        `Cannot verify existing archive ${target}: ${readError.message}`,
+                        500,
+                    );
+                }
+                if (existingText !== text) {
+                    throw new TaskStoreError(
+                        "CONFLICT",
+                        `Archive already contains ${id}.md with different contents.`,
+                        409,
+                    );
+                }
             }
-            throw new TaskStoreError("STORAGE_ERROR", `Cannot write ${target}: ${error.message}`, 500);
+        } catch (error) {
+            const cleanupErrors = [];
+            if (handle) {
+                try {
+                    await handle.close();
+                } catch (cleanupError) {
+                    cleanupErrors.push(`temporary file close failed: ${cleanupError.message}`);
+                }
+            }
+            try {
+                await fsPromises.unlink(temporaryPath);
+            } catch (cleanupError) {
+                if (cleanupError.code !== "ENOENT") {
+                    cleanupErrors.push(`temporary file cleanup failed: ${cleanupError.message}`);
+                }
+            }
+            const cleanupMessage = cleanupErrors.length ? `; ${cleanupErrors.join("; ")}` : "";
+            if (error instanceof TaskStoreError) {
+                throw new TaskStoreError(
+                    error.code,
+                    `${error.message}${cleanupMessage}`,
+                    error.httpStatus,
+                );
+            }
+            throw new TaskStoreError(
+                "STORAGE_ERROR",
+                `Cannot create ${stage} for ${target}: ${error.message}${cleanupMessage}`,
+                500,
+            );
         }
         try {
-            await unlink(source);
+            await fsPromises.unlink(source);
         } catch (error) {
-            await unlink(target).catch(() => {});
-            throw new TaskStoreError("STORAGE_ERROR", `Cannot remove ${source}: ${error.message}`, 500);
+            if (error.code !== "ENOENT") {
+                let temporaryCleanupMessage = "";
+                try {
+                    await fsPromises.unlink(temporaryPath);
+                } catch (cleanupError) {
+                    if (cleanupError.code !== "ENOENT") {
+                        temporaryCleanupMessage = `; temporary file cleanup failed for ${temporaryPath}: ${cleanupError.message}`;
+                    }
+                }
+                throw new TaskStoreError(
+                    "STORAGE_ERROR",
+                    `Cannot remove original task ${source}: ${error.message}; complete archive retained at ${target}${temporaryCleanupMessage}`,
+                    500,
+                );
+            }
+        }
+        try {
+            await fsPromises.unlink(temporaryPath);
+        } catch (error) {
+            if (error.code !== "ENOENT") {
+                throw new TaskStoreError(
+                    "STORAGE_ERROR",
+                    `Task ${id} was archived, but temporary file cleanup failed for ${temporaryPath}: ${error.message}`,
+                    500,
+                );
+            }
         }
         return { id, archived: true };
     }));
