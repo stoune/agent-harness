@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod config;
+pub mod decisions;
 pub mod git;
 pub mod hooks;
 pub mod lessons;

@@ -15,7 +15,7 @@ $ResolvedAgentCtl = (Get-Command agent-ctl -ErrorAction Stop).Source
 if ([System.IO.Path]::GetFullPath($ResolvedAgentCtl) -ine [System.IO.Path]::GetFullPath($ExpectedAgentCtl)) {
     throw "E2E resolved agent-ctl outside the worktree release directory: $ResolvedAgentCtl"
 }
-$TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-harness-e2e-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$TempRoot = Join-Path $RepoRoot ('.agent-harness-e2e-' + [Guid]::NewGuid().ToString('N'))
 
 function Assert-True([bool]$Condition, [string]$Message) {
     if (-not $Condition) {
@@ -95,6 +95,8 @@ try {
     $ProfileBDir  = Join-Path $TempRoot 'rust-iac'
     $ProfileOpenCodeDir = Join-Path $TempRoot 'opencode-only'
     $CodexOnlyDir = Join-Path $TempRoot 'codex-only'
+    $ProfileLiteNoDecisionDir = Join-Path $TempRoot 'lite-no-decision-log'
+    $ProfileLiteNoStarterDir = Join-Path $TempRoot 'lite-no-starter-rows'
 
     # 1. Stage a clean git-tagged copy of the template so `copier update` can resolve VCS tags.
     New-Item -ItemType Directory -Force -Path $TemplateRepo | Out-Null
@@ -102,6 +104,7 @@ try {
     Copy-Item -Recurse -Path (Join-Path $RepoRoot 'template') -Destination (Join-Path $TemplateRepo 'template')
 
     Invoke-CheckedGit $TemplateRepo @('init', '-b', 'main')
+    Invoke-CheckedGit $TemplateRepo @('config', 'core.longpaths', 'true')
     Invoke-CheckedGit $TemplateRepo @('config', 'user.name', 'E2E Runner')
     Invoke-CheckedGit $TemplateRepo @('config', 'user.email', 'e2e@example.invalid')
     Invoke-CheckedGit $TemplateRepo @('add', '.')
@@ -163,6 +166,8 @@ try {
     }
     Assert-True (-not (Test-Path (Join-Path $ProfileADir '.github\skills\learn-init'))) 'Profile A standard mode must not generate learning skills'
     Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\learning'))) 'Profile A standard mode must not generate learning curricula'
+    Assert-True (-not (Test-Path (Join-Path $ProfileADir 'docs\decisions.md'))) 'Profile A standard mode must not generate a decision journal'
+    Assert-True (-not (Test-Path (Join-Path $ProfileADir '.github\decision-sequence.toml'))) 'Profile A standard mode must not generate a decision sequence'
     $standardAgents = Get-Content -Raw (Join-Path $ProfileADir 'AGENTS.md')
     Assert-True ($standardAgents.Contains('agent-ctl privacy --help')) 'Profile A missing privacy exception guidance'
     $documentationA = Get-Content -Raw (Join-Path $ProfileADir '.github\instructions\documentation.instructions.md')
@@ -425,6 +430,7 @@ try {
     Assert-True (Test-Path (Join-Path $ProfileBDir '.github\instructions\iac.instructions.md')) 'Profile B missing iac.instructions.md'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.github\skills\task\SKILL.md')) 'Profile B (default lite mode) missing task/SKILL.md'
     Assert-True (Test-Path (Join-Path $ProfileBDir 'docs\decisions.md')) 'Profile B (default lite mode) missing docs/decisions.md'
+    Assert-True (Test-Path (Join-Path $ProfileBDir '.github\decision-sequence.toml')) 'Profile B (default lite mode) missing decision sequence'
     Assert-True (Test-Path (Join-Path $ProfileBDir 'docs\QUICKSTART-AGENT.md')) 'Profile B missing docs/QUICKSTART-AGENT.md'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.github\skills\learn-init'))) 'Profile B lite mode must not generate learning skills'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'docs\learning'))) 'Profile B lite mode must not generate learning curricula'
@@ -432,12 +438,64 @@ try {
     Assert-True ($liteAgents.Contains('Planning Workflow (`lite` Mode)')) 'Profile B lite workflow changed unexpectedly'
     Assert-True ($liteAgents.Contains('.github/skills/task/SKILL.md')) 'Profile B lite workflow lost its task skill'
     Assert-True (-not $liteAgents.Contains('Learning Workflow')) 'Profile B lite workflow contains tutor instructions'
-    Assert-True ((Get-Content -Raw (Join-Path $ProfileBDir 'docs\decisions.md')).Contains('cargo-deny')) 'docs/decisions.md should include stack-tailored Rust decision example'
+    $decisionText = Get-Content -Raw (Join-Path $ProfileBDir 'docs\decisions.md')
+    Assert-True ($decisionText.Contains('| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |')) 'lite decision journal header changed unexpectedly'
+    $decisionRows = @($decisionText -split "`r?`n" | Where-Object { $_ -match '^\| D-\d{3} \|' })
+    $decisionIds = @($decisionRows | ForEach-Object { [regex]::Match($_, 'D-\d{3}').Value })
+    Assert-True (($decisionIds -join ',') -ceq 'D-001,D-002,D-003') 'lite decision starter IDs must be unique and increasing across the multi-stack profile'
+    Assert-True (@($decisionRows | Where-Object { -not $_.Contains('| proposed |') -or -not $_.Contains('| — |') -or -not $_.Contains('Example:') }).Count -eq 0) 'lite starter rows must be proposed examples with no superseding decision'
+    Assert-True ($decisionText.Contains('cargo-deny')) 'docs/decisions.md should include stack-tailored Rust decision example'
+    $sequenceBytes = [System.IO.File]::ReadAllBytes((Join-Path $ProfileBDir '.github\decision-sequence.toml'))
+    Assert-True (($sequenceBytes -notcontains 13) -and -not ($sequenceBytes.Length -ge 3 -and $sequenceBytes[0] -eq 239 -and $sequenceBytes[1] -eq 187 -and $sequenceBytes[2] -eq 191)) 'decision sequence must use UTF-8 without BOM and LF line endings'
+    Assert-True ((Get-Content -Raw (Join-Path $ProfileBDir '.github\decision-sequence.toml')).Trim() -ceq 'next_id = 4') 'multi-stack decision sequence must continue after D-003'
+    Push-Location $ProfileBDir
+    try {
+        & agent-ctl decision validate
+        if ($LASTEXITCODE -ne 0) { throw 'generated lite journal failed decision validation' }
+    } finally {
+        Pop-Location
+    }
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.github\skills\prd-to-rfc'))) 'Profile B (lite mode) should not generate prd-to-rfc skill'
     $documentationB = Get-Content -Raw (Join-Path $ProfileBDir '.github\instructions\documentation.instructions.md')
     Assert-True ($liteAgents.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile B missing chat readability guidance'
     Assert-True ($documentationB.Contains('Explain unfamiliar terms and acronyms on first use')) 'Profile B missing English documentation readability guidance'
     Assert-True ($documentationB.Contains('Structural Technical Prose (`en`)')) 'Profile B missing English structural guidance'
+
+    & copier copy --trust --defaults `
+        -d project_name=lite-no-decision-log `
+        -d include_decision_log=false `
+        $TemplateRepo $ProfileLiteNoDecisionDir
+    if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for lite opt-out profile' }
+    Assert-True (-not (Test-Path (Join-Path $ProfileLiteNoDecisionDir 'docs\decisions.md'))) 'lite opt-out unexpectedly generated docs/decisions.md'
+    Assert-True (-not (Test-Path (Join-Path $ProfileLiteNoDecisionDir '.github\decision-sequence.toml'))) 'lite opt-out unexpectedly generated a decision sequence'
+    foreach ($rel in @('AGENTS.md', '.github\skills\task\SKILL.md', 'docs\QUICKSTART-AGENT.md')) {
+        Assert-True (-not (Get-Content -Raw (Join-Path $ProfileLiteNoDecisionDir $rel)).Contains('docs/decisions.md')) "lite opt-out instructions reference docs/decisions.md in $rel"
+    }
+    Invoke-CheckedGit $ProfileLiteNoDecisionDir @('init', '-b', 'main')
+    Invoke-CheckedGit $ProfileLiteNoDecisionDir @('config', 'user.name', 'E2E Runner')
+    Invoke-CheckedGit $ProfileLiteNoDecisionDir @('config', 'user.email', 'e2e@example.invalid')
+    Invoke-CheckedGit $ProfileLiteNoDecisionDir @('add', '.')
+    Invoke-CheckedGit $ProfileLiteNoDecisionDir @('commit', '-q', '-m', 'chore: opt-out fixture')
+
+    & copier copy --trust --defaults `
+        -d project_name=lite-no-starter-rows `
+        -d include_starter_examples=false `
+        $TemplateRepo $ProfileLiteNoStarterDir
+    if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for lite profile without starter rows' }
+    $emptyDecisionText = Get-Content -Raw (Join-Path $ProfileLiteNoStarterDir 'docs\decisions.md')
+    Assert-True ($emptyDecisionText.Contains('| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |')) 'empty lite decision journal is missing its table header'
+    Assert-True (-not ($emptyDecisionText -match '(?m)^\| D-\d{3} \|')) 'lite profile without starter examples unexpectedly has seeded rows'
+    Assert-True ((Get-Content -Raw (Join-Path $ProfileLiteNoStarterDir '.github\decision-sequence.toml')).Trim() -ceq 'next_id = 1') 'empty lite decision journal must start at D-001'
+    Invoke-CheckedGit $ProfileLiteNoStarterDir @('init', '-b', 'main')
+    Push-Location $ProfileLiteNoStarterDir
+    try {
+        & agent-ctl decision add --title 'First decision' --rationale 'Test the generated journal' --rejected 'No journal' --status proposed
+        if ($LASTEXITCODE -ne 0) { throw 'decision add failed for an empty generated journal' }
+        & agent-ctl decision validate
+        if ($LASTEXITCODE -ne 0) { throw 'decision validate failed after adding to an empty generated journal' }
+    } finally {
+        Pop-Location
+    }
 
     # Verify `agent-ctl plan new` scaffolds sequential T-002 card and syncs roadmap.
     Push-Location $ProfileBDir
@@ -680,6 +738,8 @@ package = false
     $learnAgents = Get-Content -Raw (Join-Path $ProfileLearnDir 'AGENTS.md')
     Assert-True ($learnAgents.Contains('Learning Workflow')) 'Learn profile is missing tutor instructions'
     Assert-True ($learnAgents.Contains('Fast Preflight Gates')) 'Learn profile is missing shared fast-gate instructions'
+    Assert-True (-not (Test-Path (Join-Path $ProfileLearnDir '.github\decision-sequence.toml'))) 'Learn mode must not generate the lite decision sequence'
+    Assert-True ((Get-Content -Raw (Join-Path $ProfileLearnDir 'docs\decisions.md')).Contains('| Дата | Рішення |')) 'Learn mode decision journal changed from its existing format'
 
     & (Join-Path $ProfileLearnDir 'scripts\Invoke-FastGates.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Invoke-FastGates.ps1 failed in Learn profile' }
@@ -746,6 +806,11 @@ package = false
     # Add a local project customization in Profile B's AGENTS.md and commit clean tree.
     $agentsB = Join-Path $ProfileBDir 'AGENTS.md'
     Add-Content -Path $agentsB -Value "`n## Local Project Note`n- Gateway listens on port 8443 in dev.`n"
+    $decisionsPath = Join-Path $ProfileBDir 'docs\decisions.md'
+    $decisionSequencePath = Join-Path $ProfileBDir '.github\decision-sequence.toml'
+    $preservedDecisions = "# Architecture & Technical Decisions — edge-gateway`n`n| Date | Decision | Rationale | Rejected Alternative |`n|---|---|---|---|`n| 2025-03-04 | Existing local decision | Preserve this local decision during update | Replace it without review |`n"
+    Set-Content -LiteralPath $decisionsPath -Value $preservedDecisions -Encoding utf8 -NoNewline
+    Set-Content -LiteralPath $decisionSequencePath -Value "next_id = 41`n" -Encoding ascii -NoNewline
     & (Join-Path $ProfileBDir 'scripts\Invoke-FastGates.ps1')
     Invoke-CheckedGit $ProfileBDir @('add', '.')
     Invoke-CheckedGit $ProfileBDir ('commit', '-q', '-m', 'chore: initial harness + local note')
@@ -759,8 +824,9 @@ package = false
 
     Push-Location $ProfileBDir
     try {
-        & copier update --trust --defaults
-        if ($LASTEXITCODE -ne 0) { throw 'copier update failed in Profile B' }
+        $updateOutput = & copier update --trust --defaults -d include_decision_log=false 2>&1
+        $updateExitCode = $LASTEXITCODE
+        if ($updateExitCode -ne 0) { throw "copier update failed in Profile B ($updateExitCode): $($updateOutput -join [Environment]::NewLine)" }
     } finally {
         Pop-Location
     }
@@ -770,9 +836,29 @@ package = false
 
     $updatedAgentsB = Get-Content -Raw $agentsB
     Assert-True ($updatedAgentsB.Contains('Gateway listens on port 8443 in dev.')) 'copier update overwrote local AGENTS.md customization'
+    Assert-True ((Get-Content -Raw $decisionsPath).TrimEnd() -ceq $preservedDecisions.TrimEnd()) 'Copier update changed or removed the existing decision journal when opting out'
+    Assert-True ((Get-Content -Raw $decisionSequencePath).Trim() -ceq 'next_id = 41') 'Copier update changed or removed the existing decision sequence when opting out'
+    Assert-True (-not $updatedAgentsB.Contains('docs/decisions.md')) 'lite opt-out AGENTS.md still instructs agents to edit a decision journal'
+    Assert-True (-not (Get-Content -Raw (Join-Path $ProfileBDir '.github\skills\task\SKILL.md')).Contains('docs/decisions.md')) 'lite opt-out task skill still instructs agents to edit a decision journal'
+    Assert-True (-not (Get-Content -Raw (Join-Path $ProfileBDir 'docs\QUICKSTART-AGENT.md')).Contains('docs/decisions.md')) 'lite opt-out quickstart still references a decision journal'
 
     $updatedAnswers = Get-Content -Raw (Join-Path $ProfileBDir '.copier-answers.yml')
     Assert-True ($updatedAnswers.Contains('v0.2.0')) '.copier-answers.yml did not advance to v0.2.0'
+    Assert-True ($updatedAnswers.Contains('include_decision_log: false')) '.copier-answers.yml did not record the lite decision-log opt-out'
+
+    Push-Location $ProfileLiteNoDecisionDir
+    try {
+        & copier update --trust --defaults -d include_decision_log=true
+        if ($LASTEXITCODE -ne 0) { throw 'copier update failed when enabling the decision log' }
+        Assert-True (-not (Test-Path 'docs\decisions.md')) 'Copier update must not initialize a journal'
+        Assert-True (-not (Test-Path '.github\decision-sequence.toml')) 'Copier update must not initialize a sequence'
+        & agent-ctl decision init --confirm-no-previous-ids
+        if ($LASTEXITCODE -ne 0) { throw 'decision init failed after enabling the journal' }
+        & agent-ctl decision validate
+        if ($LASTEXITCODE -ne 0) { throw 'initialized journal failed validation' }
+    } finally {
+        Pop-Location
+    }
 
     Write-Host '==> All E2E checks (Profile A, Profile B, pre-commit, pre-push, guardrails, copier update) PASSED!'
 } finally {

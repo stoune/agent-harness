@@ -8,7 +8,8 @@ REAL_UV="$(command -v uv || true)"
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 AGENT_CTL_RELEASE="$REPO_ROOT/agent-ctl/target/release"
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-harness-posix-e2e.XXXXXX")"
+TMP_ROOT="$REPO_ROOT/.agent-harness-posix-e2e-$$"
+mkdir "$TMP_ROOT"
 
 cleanup() {
   rm -rf "$TMP_ROOT"
@@ -197,6 +198,7 @@ cp "$REPO_ROOT/copier.yml" "$TPL_REPO/"
 cp -R "$REPO_ROOT/template" "$TPL_REPO/template"
 
 git -C "$TPL_REPO" init -q -b main
+git -C "$TPL_REPO" config core.longpaths true
 git -C "$TPL_REPO" config user.name "E2E Runner"
 git -C "$TPL_REPO" config user.email "e2e@example.invalid"
 git -C "$TPL_REPO" add .
@@ -246,6 +248,8 @@ grep -Fq '"skills": ["./.github/skills"]' "$PROF_A/.opencode/opencode.json" || f
 grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_A/.opencode/opencode.json" || fail "OpenCode config does not expose scoped instructions"
 [ ! -e "$PROF_A/.github/skills/learn-init" ] || fail "standard mode unexpectedly generated learning skills"
 [ ! -e "$PROF_A/docs/learning" ] || fail "standard mode unexpectedly generated learning curricula"
+[ ! -e "$PROF_A/docs/decisions.md" ] || fail "standard mode unexpectedly generated a decision journal"
+[ ! -e "$PROF_A/.github/decision-sequence.toml" ] || fail "standard mode unexpectedly generated a decision sequence"
 grep -q 'Planning Workflow (`standard` Mode)' "$PROF_A/AGENTS.md" || fail "standard workflow changed unexpectedly"
 grep -Fq 'include_copilot_coauthor' "$PROF_A/AGENTS.md" || fail "Profile A should document the co-author setting"
 grep -Fq 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' "$PROF_A/AGENTS.md" || fail "Profile A should specify the exact co-author trailer"
@@ -447,6 +451,7 @@ grep -Fq 'Structural Technical Prose (`en`)' "$PROF_B/.github/instructions/docum
 [ ! -e "$PROF_B/.opencode/opencode.json" ] || fail "unexpected OpenCode config for default agent target"
 [ -f "$PROF_B/.github/skills/task/SKILL.md" ] || fail "missing task/SKILL.md in default lite mode"
 [ -f "$PROF_B/docs/decisions.md" ] || fail "missing docs/decisions.md in default lite mode"
+[ -f "$PROF_B/.github/decision-sequence.toml" ] || fail "missing lite decision sequence"
 [ ! -e "$PROF_B/.github/skills/learn-init" ] || fail "lite mode unexpectedly generated learning skills"
 [ ! -e "$PROF_B/docs/learning" ] || fail "lite mode unexpectedly generated learning curricula"
 grep -q 'Planning Workflow (`lite` Mode)' "$PROF_B/AGENTS.md" || fail "lite workflow changed unexpectedly"
@@ -454,7 +459,42 @@ grep -q '.github/skills/task/SKILL.md' "$PROF_B/AGENTS.md" || fail "lite workflo
 if grep -q 'Learning Workflow' "$PROF_B/AGENTS.md"; then fail "lite workflow contains tutor instructions"; fi
 [ -f "$PROF_B/docs/QUICKSTART-AGENT.md" ] || fail "missing docs/QUICKSTART-AGENT.md starter walkthrough"
 [ ! -e "$PROF_B/.github/skills/prd-to-rfc" ] || fail "unexpected prd-to-rfc skill in default lite mode"
+python3 -c 'from pathlib import Path; import re,sys; p=Path(sys.argv[1]); b=p.read_bytes(); t=b.decode("utf-8"); rows=[line for line in t.splitlines() if re.match(r"^\| D-\d{3} \|", line)]; ids=[re.search(r"D-\d{3}", line).group() for line in rows]; assert "| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |" in t; assert ids == ["D-001","D-002","D-003"], ids; assert len(ids) == len(set(ids)); assert all("| proposed |" in row and "| — |" in row and "Example:" in row for row in rows); assert b"\r" not in b and not b.startswith(bytes((239,187,191))); assert "next_id = 4" in Path(sys.argv[2]).read_text(encoding="utf-8").strip()' \
+  "$PROF_B/docs/decisions.md" "$PROF_B/.github/decision-sequence.toml" || fail "lite decision journal IDs, proposals, counter, or encoding are invalid"
+(cd "$PROF_B" && agent-ctl decision validate) || fail "generated lite journal failed decision validation"
 grep -q "cargo-deny" "$PROF_B/docs/decisions.md" || fail "docs/decisions.md missing stack-tailored Rust starter row"
+
+PROF_LITE_NO_LOG="$TMP_ROOT/lite-no-decision-log"
+(
+  cd "$TMP_ROOT"
+  run_copier copy --trust --defaults \
+    -d project_name=lite-no-decision-log \
+    -d include_decision_log=false \
+    "$TPL_REPO" "$PROF_LITE_NO_LOG"
+)
+[ ! -e "$PROF_LITE_NO_LOG/docs/decisions.md" ] || fail "lite opt-out unexpectedly generated docs/decisions.md"
+[ ! -e "$PROF_LITE_NO_LOG/.github/decision-sequence.toml" ] || fail "lite opt-out unexpectedly generated a decision sequence"
+for instruction in "$PROF_LITE_NO_LOG/AGENTS.md" "$PROF_LITE_NO_LOG/.github/skills/task/SKILL.md" "$PROF_LITE_NO_LOG/docs/QUICKSTART-AGENT.md"; do
+  if grep -Fq "docs/decisions.md" "$instruction"; then fail "lite opt-out instruction references docs/decisions.md in $instruction"; fi
+done
+git -C "$PROF_LITE_NO_LOG" init -b main >/dev/null
+git -C "$PROF_LITE_NO_LOG" config user.name "E2E Runner"
+git -C "$PROF_LITE_NO_LOG" config user.email "e2e@example.invalid"
+git -C "$PROF_LITE_NO_LOG" add .
+git -C "$PROF_LITE_NO_LOG" commit -q -m "chore: opt-out fixture"
+
+PROF_LITE_NO_STARTERS="$TMP_ROOT/lite-no-starter-rows"
+(
+  cd "$TMP_ROOT"
+  run_copier copy --trust --defaults \
+    -d project_name=lite-no-starter-rows \
+    -d include_starter_examples=false \
+    "$TPL_REPO" "$PROF_LITE_NO_STARTERS"
+)
+python3 -c 'from pathlib import Path; import re,sys; t=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |" in t; assert not re.search(r"^\| D-\d{3} \|", t, re.M); assert Path(sys.argv[2]).read_text(encoding="utf-8").strip()=="next_id = 1"' \
+  "$PROF_LITE_NO_STARTERS/docs/decisions.md" "$PROF_LITE_NO_STARTERS/.github/decision-sequence.toml" || fail "lite journal without starter examples must have no rows and next_id = 1"
+git -C "$PROF_LITE_NO_STARTERS" init -b main >/dev/null
+(cd "$PROF_LITE_NO_STARTERS" && agent-ctl decision add --title "First decision" --rationale "Test the generated journal" --rejected "No journal" --status proposed && agent-ctl decision validate) || fail "decision add or validate failed for an empty generated journal"
 
 (cd "$PROF_B" && agent-ctl plan new "Add rate limiter" --priority P1 --sync >/dev/null)
 [ -f "$PROF_B/docs/tasks/T-002.md" ] || fail "agent-ctl plan new did not create T-002.md"
@@ -600,6 +640,8 @@ for topic in "## Git:" "## Docker:" "## C:" "## Python:" "## Rust:" "## Zig:"; d
 done
 grep -q "Learning Workflow" "$PROF_LEARN/AGENTS.md" || fail "Learn profile missing tutor instructions"
 grep -q "Fast Preflight Gates" "$PROF_LEARN/AGENTS.md" || fail "Learn profile missing shared fast-gate instructions"
+[ ! -e "$PROF_LEARN/.github/decision-sequence.toml" ] || fail "Learn mode unexpectedly generated the lite decision sequence"
+grep -q '| Дата | Рішення |' "$PROF_LEARN/docs/decisions.md" || fail "Learn mode decision journal changed from its existing format"
 chmod 0644 "$PROF_LEARN/scripts/fast-gates.sh"
 (cd "$PROF_LEARN" && sh ./scripts/fast-gates.sh)
 
@@ -659,6 +701,14 @@ DENY_PKILL="$(cd "$PROF_B" && printf '%s' '{"toolName":"bash","toolArgs":{"comma
 echo "$DENY_PKILL" | grep -q '"permissionDecision":"deny"' || fail "failed to block pkill"
 
 printf '\n## Local POSIX Note\n- Custom gateway port 9443.\n' >> "$PROF_B/AGENTS.md"
+printf '%s\n' \
+  '# Architecture & Technical Decisions — edge-gateway' \
+  '' \
+  '| Date | Decision | Rationale | Rejected Alternative |' \
+  '|---|---|---|---|' \
+  '| 2025-03-04 | Existing local decision | Preserve this local decision during update | Replace it without review |' \
+  > "$PROF_B/docs/decisions.md"
+printf 'next_id = 41\n' > "$PROF_B/.github/decision-sequence.toml"
 chmod 0644 "$PROF_B/scripts/fast-gates.sh"
 (cd "$PROF_B" && sh ./scripts/fast-gates.sh)
 git -C "$PROF_B" add .
@@ -669,8 +719,19 @@ git -C "$TPL_REPO" add .
 git -C "$TPL_REPO" commit -q -m "feat: template v0.2.0"
 git -C "$TPL_REPO" tag v0.2.0
 
-(cd "$PROF_B" && run_copier update --trust --defaults)
+(cd "$PROF_B" && run_copier update --trust --defaults -d include_decision_log=false)
 grep -q "Enforce remote state locking." "$PROF_B/.github/instructions/iac.instructions.md" || fail "copier update missed v0.2.0 change"
 grep -q "Custom gateway port 9443." "$PROF_B/AGENTS.md" || fail "copier update lost local AGENTS.md note"
+grep -Fq '| 2025-03-04 | Existing local decision | Preserve this local decision during update | Replace it without review |' "$PROF_B/docs/decisions.md" || fail "Copier update changed or removed the existing decision journal when opting out"
+grep -Fxq 'next_id = 41' "$PROF_B/.github/decision-sequence.toml" || fail "Copier update changed or removed the existing decision sequence when opting out"
+for instruction in "$PROF_B/AGENTS.md" "$PROF_B/.github/skills/task/SKILL.md" "$PROF_B/docs/QUICKSTART-AGENT.md"; do
+  if grep -Fq "docs/decisions.md" "$instruction"; then fail "lite opt-out update left a decision-journal reference in $instruction"; fi
+done
+grep -Fq 'include_decision_log: false' "$PROF_B/.copier-answers.yml" || fail "Copier update did not record the decision-log opt-out"
+
+(cd "$PROF_LITE_NO_LOG" && run_copier update --trust --defaults -d include_decision_log=true)
+[ ! -e "$PROF_LITE_NO_LOG/docs/decisions.md" ] || fail "Copier update must not initialize a journal"
+[ ! -e "$PROF_LITE_NO_LOG/.github/decision-sequence.toml" ] || fail "Copier update must not initialize a sequence"
+(cd "$PROF_LITE_NO_LOG" && agent-ctl decision init --confirm-no-previous-ids && agent-ctl decision validate) || fail "decision init failed after enabling the journal"
 
 echo "==> [POSIX] All Linux/macOS E2E checks, including pre-push, PASSED!"

@@ -1,0 +1,2 @@
+{% set seeded_count = (1 + (stack_kotlin != 'none') + stack_rust + stack_python + stack_iac + stack_ts) if include_starter_examples else 0 %}
+next_id = {{ seeded_count + 1 }}

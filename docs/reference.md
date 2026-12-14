@@ -35,7 +35,7 @@ flowchart LR
 | Tier | Location | Scope |
 |---|---|---|
 | **Tier 0 — User Profile** | Global IDE / agent user settings | Personal chat language and formatting preferences — **never copied** into repositories. |
-| **Tier 1 — `Core Pack`** | Every bootstrapped project | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{commit-msg,pre-commit,pre-push,post-merge}`, `/task` skill, single-table `docs/decisions.md`, sharded roadmap (`docs/roadmap.md` + `docs/tasks/<ID>.md`), and preflight gates (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
+| **Tier 1 — `Core Pack`** | Every bootstrapped project | `AGENTS.md`, `.github/harness.toml`, `.github/hooks/guardrails.json`, `.githooks/{commit-msg,pre-commit,pre-push,post-merge}`, planning skills, an optional lite decision journal, sharded roadmap (`docs/roadmap.md` + `docs/tasks/<ID>.md`), and preflight gates (`Invoke-FastGates.ps1` / `fast-gates.sh`). |
 | **Tier 2 — `Capability Packs`** | Opt-in per repository stack | Scoped `.github/instructions/*.instructions.md` (`applyTo`), `verify-*` skills, module boundary checks, and stack-native linters. |
 
 ---
@@ -45,6 +45,7 @@ flowchart LR
 | Flag | Values (Default) | Auto-Detection | Generated Artifacts |
 |---|---|---|---|
 | `workflow_mode` | `lite` \| `standard` \| `learn` (`lite`) | `lite` by default (`standard` only when `docs/rfcs/` or `docs/adr/` already exist) | **`lite`:** no separate `PRD / RFC / ADR` files — features use one task card via `/task`. **`learn`:** generates tutor instructions and learning skills; selected tracks generate course outlines in `docs/learning/README.md`. |
+| `include_decision_log` | `bool` (`true`, only in `lite` mode) | Enabled | Creates the lite decision journal and its ID sequence; set to `false` to omit both. |
 | `learn_git`, `learn_docker`, `learn_c`, `learn_python`, `learn_rust`, `learn_zig` | `bool` (`false`, only in `learn` mode) | None | Adds the selected beginner course outline with practical work and knowledge checks. These outlines are curricula, not executable autograders. |
 | `include_starter_examples` | `bool` (`true`) | Enabled | Generates sample `docs/tasks/T-001.md`, starter rows in `docs/decisions.md`, and `docs/QUICKSTART-AGENT.md`. |
 | `stack_kotlin` | `none` \| `jvm` \| `android` (`none`) | `settings.gradle.kts`, `build.gradle.kts`, `AndroidManifest.xml` | `kotlin.instructions.md`, `verify-kotlin`, `detekt` gate, **Konsist** layer test (`config/konsist/ArchitectureKonsistTest.kt`) + **Kotest Property** snippet. |
@@ -110,9 +111,20 @@ copier update --trust --defaults -d stack_iac=true
 
 ## 3. `agent-ctl` Command Reference
 
+### Quick Index for Agents
+
+Use this table to find a command group. Command names, flags, and output are English only. Details for each group follow below.
+
+| Group | Purpose | Main commands | Details |
+|---|---|---|---|
+| `plan` | Task cards, ready tasks, claims | `new`, `status`, `claim`, `progress`, `release`, `validate`, `sync` | [plan](#agent-ctl-plan-examples) |
+| `decision` | Decision journal | `validate`, `add`, `migrate plan`, `migrate preview`, `migrate apply` | [decision](#decision-journal-decision) |
+| `hook`, `privacy`, `lesson` | Guardrails, privacy scan, lessons | `privacy scan --staged`, `lesson add` | [hook, privacy, and lesson](#agent-ctl-hook-privacy-lesson-examples) |
+| `stitch` | Stitch mockup and UI utilities | see the group | [stitch](#agent-ctl-stitch-examples) |
+
 ### Navigational Help
 
-The root `agent-ctl --help` shows the available command groups: `plan`, `hook`, `privacy`, `lesson`, and `stitch`. Use `-h` or `--help` at the root, after a group, or after a subcommand to display its help.
+The root `agent-ctl --help` shows the available command groups: `plan`, `decision`, `hook`, `privacy`, `lesson`, and `stitch`. Use `-h` or `--help` at the root, after a group, or after a subcommand to display its help.
 
 ```text
 agent-ctl --help
@@ -135,18 +147,44 @@ agent-ctl plan validate
 agent-ctl plan sync [--check] [--from-index]
 ```
 
-- Tasks live in isolated `docs/tasks/<ID>.md` files so parallel agents across `git worktree` checkouts avoid merge conflicts.
+- Tasks live in separate `docs/tasks/<ID>.md` files, reducing conflicts between parallel agents.
 - `plan new` also checks cards in `docs/archive/tasks/` and does not reuse their IDs. An unreadable or invalid archived card causes an explicit error.
 - Creating a card requires file system support for hard links. Overwrite protection does not guarantee unique IDs when cards are created concurrently in different plans or worktrees.
-- Claims (`claim` / `progress` / `release`) are blobs referenced by `refs/agent-ctl/claims/v1/<hex-task-id>`. `git update-ref` with the previously read OID atomically rejects a stale concurrent update within one clone.
-- `status` reports expired refs separately. Expiry uses the local clock when a command runs; TTL is not a strict lease, and claims do not prevent file writes. Refs are shared across linked worktrees only in this clone; Git does not hide them, and an explicit refspec or mirror can transfer them.
-- The owner is a worktree path, not a session or authenticated identity. `--force` bypasses this check; it is not authorization or file-write protection.
-- A corrupt ref/blob, unknown schema version, or unknown field produces an explicit error; commands do not treat it as an unclaimed task. `progress` does not create or revive a claim, even with `--force`: run `claim` first. An expired claim can be reclaimed with `claim`; `release` of an expired claim uses the expected OID.
-- One corrupt or incompatible claim blocks all claim commands. To recover, stop all writers, preserve the ref/blob OID outside the repository, inspect the exact ref and its OID, then delete only that ref with `git update-ref -d <exact-ref> <expected-old-oid>` (for example, `git update-ref -d refs/agent-ctl/claims/v1/<hex-task-id> <expected-old-oid>`). Check `agent-ctl plan status` afterward. Do not remove a ref automatically when its contents are unknown.
-- If legacy JSON appears between the checks after a CAS, the command reports an error even though the ref may already have changed. Do not retry the mutation blindly: stop old writers, inspect both refs and the legacy file, then restore one consistent state.
-- Migration from the old `agent-claims.json` is not automatic and does not import temporary claims; re-claim needed tasks after the maintenance window. Stop every old writer in every worktree, copy and verify a backup outside the Git common directory, then retire the old claims. Only after confirming that no process is running, remove the legacy JSON and lock, start the new CLI, and check `agent-ctl plan status` before resuming work. The new CLI refuses to operate while it sees a legacy file or lock. Old binaries ignore refs and can recreate the JSON file, so do not run them alongside the new CLI. A later new-CLI command detects a legacy file but cannot eliminate a race with an old writer started after that check.
+- `claim` marks a task as occupied, `progress` records activity, and `release` releases it. These commands do not change the card's persistent status or lock files.
+- A claim expires and coordinates linked worktrees of one clone. After expiry, it can be claimed again; `progress` alone does not revive it.
+- If there is a conflict, check `status` and the owner. Do not use `--force` automatically: it bypasses the ownership check rather than protecting files.
+- If the CLI reports corrupt or legacy claim storage, do not delete files or refs blindly. See [inspection and recovery](./claims-git-refs.md#inspection-and-recovery).
 - `.githooks/pre-commit` runs `plan sync --from-index` and `plan validate` automatically when task cards or the index are staged.
 - `.githooks/pre-push` allows only `main`, `feature/*`, and `bug/*` refs as both the local source and remote destination. It rejects tags, deletions, and refs such as `refs/agents/*`. This client-side check can be bypassed with `git push --no-verify` or by disabling hooks; use server-side rules for enforcement that clients cannot bypass.
+
+#### Claim implementation
+
+Start with the simple [claim explanation](./claims-git-refs.md). It also has separate levels for the data model and implementation diagrams.
+
+### Decision Journal (`decision`)
+
+For a lite project with the journal enabled, validate it and add a decision:
+
+```powershell
+agent-ctl decision validate
+agent-ctl decision add --title "Validate inputs" --rationale "Fail early" --rejected "Validate later" --status proposed
+```
+
+Copier update never creates, changes, or removes the journal or its sequence. When enabling the journal in an existing project that has never allocated decision IDs, initialize it explicitly with `agent-ctl decision init --confirm-no-previous-ids`. Do not use this command to replace a lost sequence: deleted IDs cannot be recovered from remaining files. If a legacy journal exists, use migration instead.
+
+Decisions use increasing IDs and `.github/decision-sequence.toml`. Do not delete or rewind the sequence: deleted IDs cannot be inferred from remaining files. A missing or corrupt sequence is an error. Claims on tasks and the journal lock are separate; the journal lock coordinates only cooperating operations in the same worktree. Independent worktrees or clones can conflict.
+
+Validation checks the active journal, decision or ADR entries under `docs/archive/` whose names contain `decision` or are `adr`, and Markdown files under `docs/adr/` and `docs/ADR/`. Other archive entries are ignored; IDs outside these locations are not checked. Manual edits do not acquire the CLI lock. Review changes and resolve conflicts before merging.
+
+To migrate an existing four-column English or Ukrainian decision table, explicitly create and inspect a local plan:
+
+```powershell
+agent-ctl decision migrate plan .decision-migration.toml
+agent-ctl decision migrate preview .decision-migration.toml
+agent-ctl decision migrate apply .decision-migration.toml --confirm <SHA256_FROM_PREVIEW>
+```
+
+Review the editable TOML plan before preview. Old rows default to `unknown`; explicitly reviewed statuses require `reviewed = true`. Confirm the exact hash printed by preview. Changed inputs require a new plan. Apply leaves a recovery copy and records outcomes in the plan; review both before deleting or committing either. If apply reports a partial result, inspect the journal, counter, backup, and pending output before recovery; do not retry blindly or reuse reserved IDs. Copier update does not perform this migration.
 
 <a id="agent-ctl-hook-privacy-lesson-examples"></a>
 ### Guardrail Hooks, Privacy, and Lessons (`hook`, `privacy`, `lesson`)
@@ -261,3 +299,9 @@ agent-ctl stitch ui-bench --reference <IMG> --candidate <IMG> --out <HTML> [--ti
 - `stitch extract` extracts `screen.png`, `.svg` files, fenced Markdown SVGs, and Base64 icons inside `code.html` from Stitch exports.
 - `stitch validate-svg` checks `<svg>` roots, explicit `viewBox` attributes, and absence of font-dependent `<text>` tags.
 - `stitch ui-bench` builds a standalone zero-dependency HTML comparison bench (*Onion Skin / Split Curtain / Difference*).
+
+### Codex hooks setup
+
+The `--host` parameter accepts `auto`, `copilot`, `claude`, `codex`, or `opencode`. The default `auto` keeps the existing format detection. `codex` explicitly sets the nested response and the canonical shell input; it does not add native hooks to OpenCode.
+
+A separate `.codex/hooks.json` does not need an adjacent config file. Configure authentication and models at the user level. Use the matching `agent-ctl` build, then review and trust the hooks in Codex. Template tests do not replace checking this step in the client.

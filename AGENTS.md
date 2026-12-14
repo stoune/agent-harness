@@ -59,7 +59,7 @@ Do not split work in this repository into separate `PRD`, `RFC`, or `ADR` docume
 | **Micro (`<= 2` files, clear behavior)** | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run targeted checks. Create zero `docs/` files. |
 | **Feature (`> 2` files or template/CLI behavior)** | Use `skills/task/SKILL.md`: ask at most 2–3 closed clarifying questions, scaffold **one** `1-Card Spec` in `docs/tasks/<ID>.md` (`agent-ctl plan new "<title>" --priority P1 --sync`), confirm, and implement. |
 | **Technical choice (crate / schema / hook rule)** | Append **1 concise row** to `docs/decisions.md` instead of creating separate ADR or RFC files. |
-| **CLI or flag contract change** | Update `docs/reference.uk.md` and `docs/reference.md` to match the code. |
+| **CLI or flag contract change** | Update `docs/reference.md` and `docs/reference.uk.md` to match the code. Agents read only `docs/reference.md` (English, canonical); `docs/reference.uk.md` is a Ukrainian copy for human readers. |
 
 ## 3. Parallel Roadmap Commands (`agent-ctl`)
 

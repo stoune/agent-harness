@@ -8,6 +8,7 @@ USAGE:
 
 GROUPS:
   plan     Create and coordinate roadmap tasks.
+  decision Manage decision journals.
   hook     Run IDE and Git guardrail hooks.
   privacy  Scan for selected private-data patterns.
   lesson   List and record lessons.
@@ -48,6 +49,19 @@ MIGRATION AND RECOVERY:
   Old binaries ignore refs; never run them alongside this CLI.
   For a corrupt ref, inspect its exact name and OID before recovery. Delete
   only that ref with its expected old OID; do not remove unknown state blindly.
+",
+        ),
+        "decision" => Some(
+            "\
+USAGE: agent-ctl decision <COMMAND> [OPTIONS]
+
+COMMANDS:
+  init      Initialize a new journal and ID sequence.
+  add       Record a decision.
+  validate  Validate the decision journal.
+  migrate   Plan, preview, or apply a legacy journal migration.
+
+Run `agent-ctl decision <COMMAND> --help` for details.
 ",
         ),
         "hook" => Some(
@@ -145,6 +159,33 @@ Regenerate roadmap tables from task cards. --check reports differences instead
 of writing. --from-index uses staged cards and updates the index when needed;
 it can also update the worktree roadmap. The pre-commit hook uses this mode.
 "),
+        ("decision", "init") => Some("\
+USAGE: agent-ctl decision init --confirm-no-previous-ids
+
+Initialize an empty journal and sequence only when no decision IDs have ever
+been allocated. Never use this to replace a lost sequence.
+"),
+        ("decision", "validate") => Some("\
+USAGE: agent-ctl decision validate
+
+Validate the decision journal and its ID sequence.
+"),
+        ("decision", "add") => Some("\
+USAGE: agent-ctl decision add --title <TEXT> --rationale <TEXT> --rejected <TEXT> --status <STATUS> [--superseded-by <ID>]
+
+Append a decision with the next ID. Statuses: proposed, accepted, rejected,
+superseded, unknown. A superseded decision requires an existing replacement.
+"),
+        ("decision", "migrate") => Some("\
+USAGE:
+  agent-ctl decision migrate plan <PLAN_FILE>
+  agent-ctl decision migrate preview <PLAN_FILE>
+  agent-ctl decision migrate apply <PLAN_FILE> --confirm <SHA256>
+
+Create and review a migration plan before applying it. Review the input and
+confirm the exact plan hash printed by preview. A changed input requires a new
+plan. Migration does not run during Copier update.
+"),
         ("hook", "session-start") => Some("\
 USAGE: agent-ctl hook session-start [--host <auto|copilot|claude|codex|opencode>]
 
@@ -217,6 +258,11 @@ fn takes_value(group: &str, command: &str, arg: &str) -> bool {
         ("plan", "progress") => {
             matches!(arg, "--status" | "--ttl-minutes" | "--note" | "--check")
         }
+        ("decision", "migrate") => arg == "--confirm",
+        ("decision", "add") => matches!(
+            arg,
+            "--title" | "--rationale" | "--rejected" | "--status" | "--superseded-by"
+        ),
         ("hook", "session-start" | "pre-tool-use") => arg == "--host",
         ("privacy", "scan") => arg == "--approve-git-identities",
         ("lesson", "add") => matches!(arg, "--symptom" | "--assumption" | "--check" | "--test"),

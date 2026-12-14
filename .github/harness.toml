@@ -17,6 +17,13 @@ skip_lf_prefixes = []
 deny_patterns = []
 approval_required_env = "AGENT_APPROVED_LIVE_OPERATION"
 
+[[privacy.exceptions]]
+path = "scripts/Test-HarnessE2E.ps1"
+rule = "possible-commit-author-or-private-email"
+line_count = 1
+sha256 = "d715b6e736805d6db04b45317b475df69a929c9b4e42f5206d1d91a2b5c5fd7d"
+reason = "Reserved invalid address used by the temporary E2E Git fixture."
+
 [[guardrails.approval_rules]]
 pattern = '(?i)\b(?:git\s+push|gh\s+(?:pr|release)\s+(?:create|publish)|copier\s+update)\b'
 reason = "Remote publication or template update requires explicit user approval."

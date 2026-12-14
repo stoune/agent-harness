@@ -1,4 +1,5 @@
 use crate::config::HarnessConfig;
+use crate::decisions;
 use crate::git;
 use crate::hooks;
 use crate::lessons;
@@ -94,6 +95,7 @@ where
             0
         }
         "plan" => dispatch_plan(&args[2..]),
+        "decision" => dispatch_decision(&args[2..]),
         "hook" => dispatch_hook(&args[2..]),
         "stitch" => dispatch_stitch(&args[2..]),
         "lesson" => dispatch_lesson(&args[2..]),
@@ -101,6 +103,23 @@ where
         unknown => {
             eprintln!("ERROR: unknown command {unknown:?}.\n\n{HELP_TEXT}");
             2
+        }
+    }
+}
+
+fn dispatch_decision(args: &[String]) -> i32 {
+    let cwd = match env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => {
+            eprintln!("ERROR: cannot determine current directory: {error}");
+            return 1;
+        }
+    };
+    match decisions::run(&git::resolve_repo_root(&cwd), args) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            1
         }
     }
 }

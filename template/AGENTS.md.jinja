@@ -75,8 +75,12 @@
 |---|---|
 | **Micro (`<= 2` files, clear behavior)** | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run fast gates. Create zero `docs/` files. |
 | **Feature (`> 2` files or UX edge cases)** | Ask at most 2–3 closed clarifying questions, create **one** `1-Card Spec` in `docs/tasks/<ID>.md` (`agent-ctl plan new "<title>"`), confirm, then implement. |
-| **Technical choice (library / storage / boundary)** | Append **1 row** to `docs/decisions.md` instead of creating separate ADR files. |
+{% if include_decision_log %}| **Technical choice (library / storage / boundary)** | Use `agent-ctl decision add` to record the choice in `docs/decisions.md`. |
+{% endif %}
 | **High-risk change (auth / migration / public API)** | Flag the risk in 2 lines and ask whether to write a focused technical RFC before coding. |
+{% if include_decision_log %}Use `proposed` for unapproved choices. Use `accepted` only after explicit user approval. Use `rejected` for declined choices. Use `superseded` with `--superseded-by` when a newer decision replaces one. Treat generated examples as proposals, not approved decisions.
+If an update enables a new journal, ask the user to confirm that no decision IDs were ever allocated. Then run `agent-ctl decision init --confirm-no-previous-ids`. If a legacy journal exists, use `agent-ctl decision migrate`. If a sequence is missing, do not recreate it without confirming its history.
+{% endif %}
 {% else %}- Separate user-facing product requirements (`PRD`) from technical architecture proposals (`RFC` via `.github/skills/prd-to-rfc/SKILL.md`).
 - Decompose accepted RFCs into independent task cards before multi-file implementation.
 {% endif %}
@@ -120,7 +124,8 @@ When the work reveals a repeatable mistake, record it with `agent-ctl lesson add
 | Scope | Artifact |
 |---|---|
 {% if workflow_mode == 'lite' %}| Adaptive task triage (`1-Card Spec`) | `.github/skills/task/SKILL.md` |
-| Technical decision log | `docs/decisions.md` |
+{% if include_decision_log %}| Technical decision log | `docs/decisions.md` |
+{% endif %}
 {% elif workflow_mode == 'learn' %}| Learning plan | `.github/skills/learn-init/SKILL.md` |
 | Practical lesson | `.github/skills/lab/SKILL.md` |
 | Staged hint | `.github/skills/hint/SKILL.md` |

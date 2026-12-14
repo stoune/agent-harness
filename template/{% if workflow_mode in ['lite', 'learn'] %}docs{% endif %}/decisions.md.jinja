@@ -1,4 +1,28 @@
-{% if docs_language.lower().startswith('uk') %}# Журнал технічних рішень — {{ project_name }}
+{% if workflow_mode == 'lite' %}{% if docs_language.lower().startswith('uk') %}# Журнал технічних рішень — {{ project_name }}
+
+Статуси показують стан рішення: `proposed` очікує на явне схвалення користувача, `accepted` означає схвалене рішення, `rejected` — відхилене, `superseded` — замінене новішим. Позначайте рядки-зразки як пропозиції. У стовпці `Superseded By` вкажіть ID нового рішення або `—`, якщо заміни немає.
+
+| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |
+|---|---|---|---|---|---|---|
+{% set seq = namespace(id=1) %}{% if include_starter_examples %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: використання робочого процесу `lite` (`1-Card Spec` + сортування `/task`) | Малі задачі не створюють документів, а середні описують в одній картці `docs/tasks/<ID>.md` | Обов'язкові файли `PRD -> RFC -> ADR` для кожної зміни | — |
+{% set seq.id = seq.id + 1 %}{% if stack_kotlin != 'none' %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: перевірка шарів через `Konsist` + `detekt` | Перевірки відхиляють імпорт UI або фреймворку в `domain` | Ручна перевірка шарів лише під час code review | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_rust %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: локально запускати `clippy -D warnings` і `cargo-deny` | Зупиняє попередження та небажані ліцензії транзитивних crate | Виправляти попередження й ліцензії лише перед релізом | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_python %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: використовувати `uv --locked` і межі модулів `tach.toml` | Забезпечує відтворювані запуски й блокує циклічні імпорти | Неконтрольовані міжпакетні імпорти та ручний `pip` | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_iac %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: блокувати `destroy` і `-auto-approve` у хуку `preToolUse` | Блокує неконтрольоване знищення інфраструктури із сесії агента | Покладатися лише на текстові застереження | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_ts %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Приклад: перевіряти `Biome`, `tsc --noEmit` і `dependency-cruiser` | Поєднує швидкий lint із перевіркою циклів і шарів | Не перевіряти циклічні імпорти між UI та domain | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% endif %}{% else %}# Architecture & Technical Decisions — {{ project_name }}
+
+Statuses describe decision state: `proposed` awaits explicit user approval, `accepted` means approved, `rejected` means declined, and `superseded` means replaced by a newer decision. Keep generated example rows proposed. Set `Superseded By` to the newer decision ID, or `—` when there is no replacement.
+
+| ID | Date | Status | Decision | Rationale | Rejected Alternative | Superseded By |
+|---|---|---|---|---|---|---|
+{% set seq = namespace(id=1) %}{% if include_starter_examples %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Use the `lite` workflow (`1-Card Spec` + `/task` triage) | Keeps small tasks zero-doc and medium features in a single `docs/tasks/<ID>.md` card | Mandatory `PRD -> RFC -> ADR` files for every change | — |
+{% set seq.id = seq.id + 1 %}{% if stack_kotlin != 'none' %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Enforce Clean Architecture layers with `Konsist` + `detekt` | Fails fast if `domain` imports UI or framework packages | Manual layer policing during code review | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_rust %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Enforce `clippy -D warnings` and `cargo-deny` locally | Prevents warning drift and unapproved transitive crate licenses | Ad-hoc lint cleanup before release | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_python %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Use `uv --locked` + `tach.toml` module boundaries | Guarantees reproducible runs and blocks cyclic/upward package imports | Unchecked cross-package imports and manual `pip` | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_iac %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Block `destroy` and `-auto-approve` via `preToolUse` hook | Mechanically prevents unattended state destruction from agent shells | Relying solely on prompt instructions | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% if stack_ts %}| D-{{ '%03d'|format(seq.id) }} | 2026-01-01 | proposed | Example: Enforce `Biome`, `tsc --noEmit`, and `dependency-cruiser` | Combines fast linting with strict cycle and layer verification | Unchecked circular imports across UI/domain folders | — |
+{% set seq.id = seq.id + 1 %}{% endif %}{% endif %}{% endif %}{% else %}{% if docs_language.lower().startswith('uk') %}# Журнал технічних рішень — {{ project_name }}
 
 Компактна таблиця рішень. Коли в проєкті обирають бібліотеку, формат збереження, протокол або межу між модулями, агент додає **один короткий рядок** у таблицю нижче.
 
@@ -26,4 +50,4 @@ Lightweight decision table. Whenever a library, storage format, protocol, or mod
 {% endif %}{% if stack_python %}| 2026-01-01 | Use `uv --locked` + `tach.toml` module boundaries | Guarantees reproducible runs and blocks cyclic/upward package imports | Unchecked cross-package imports and manual `pip` |
 {% endif %}{% if stack_iac %}| 2026-01-01 | Block `destroy` and `-auto-approve` via `preToolUse` hook | Mechanically prevents unattended state destruction from agent shells | Relying solely on prompt instructions |
 {% endif %}{% if stack_ts %}| 2026-01-01 | Enforce `Biome`, `tsc --noEmit`, and `dependency-cruiser` | Combines fast linting with strict cycle and layer verification | Unchecked circular imports across UI/domain folders |
-{% endif %}{% endif %}{% endif %}
+{% endif %}{% endif %}{% endif %}{% endif %}

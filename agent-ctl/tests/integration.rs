@@ -118,6 +118,83 @@ fn run_ctl(dir: &Path, args: &[&str], stdin_data: Option<&str>) -> (i32, String,
     run_ctl_with_env(dir, args, stdin_data, &[])
 }
 
+#[test]
+fn decision_validate_reports_missing_journal() {
+    let repo = TempRepo::new("decision-missing");
+    let (code, _, stderr) = run_ctl(&repo.path, &["decision", "validate"], None);
+    assert_ne!(code, 0, "missing journal must not validate");
+    assert!(!stderr.trim().is_empty(), "failure must be explained");
+    assert!(!repo.path.join("docs").exists());
+}
+
+#[test]
+fn decision_cli_migrates_reviews_and_adds_without_losing_content() {
+    let repo = TempRepo::new("decision-migration");
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::create_dir_all(repo.path.join("docs")).unwrap();
+    let journal = repo.path.join("docs").join("decisions.md");
+    let original = "# Journal\n\nIntroduction.\n\n| Дата | Рішення | Чому обрано | Що відхилили |\n| --- | --- | --- | --- |\n| 2026-01-02 | Keep `x|y` | Причина | Альтернатива |\n\nFooter.\n";
+    fs::write(&journal, original).unwrap();
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["decision", "migrate", "plan", "migration.toml"],
+        None,
+    );
+    assert_eq!(code, 0, "plan failed: {stderr}");
+    let (code, preview, stderr) = run_ctl(
+        &repo.path,
+        &["decision", "migrate", "preview", "migration.toml"],
+        None,
+    );
+    assert_eq!(code, 0, "preview failed: {stderr}");
+    let hash = preview
+        .lines()
+        .find_map(|line| line.strip_prefix("Plan SHA-256 (confirm this exact value on apply): "))
+        .expect("preview confirmation hash");
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "decision",
+            "migrate",
+            "apply",
+            "migration.toml",
+            "--confirm",
+            hash,
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "apply failed: {stderr}");
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "decision",
+            "add",
+            "--title",
+            "Next",
+            "--rationale",
+            "Why",
+            "--rejected",
+            "Else",
+            "--status",
+            "proposed",
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "add failed: {stderr}");
+    let (code, _, stderr) = run_ctl(&repo.path, &["decision", "validate"], None);
+    assert_eq!(code, 0, "validate failed: {stderr}");
+    let result = fs::read_to_string(journal).unwrap();
+    assert!(result.starts_with("# Journal\n\nIntroduction.\n\n"));
+    assert!(result.contains("| D-001 | 2026-01-02 | unknown | Keep `x\\|y` |"));
+    assert!(result.contains("| D-002 |"));
+    assert!(result.ends_with("\n\nFooter.\n"));
+    let backup = repo.path.join("docs").join(format!(
+        "decisions.md.migration-backup-{}.md",
+        test_fingerprint(original)
+    ));
+    assert_eq!(fs::read_to_string(backup).unwrap(), original);
+}
+
 fn write_archive_card(repo: &TempRepo, id: &str, plan: Option<&str>) {
     let archive_dir = repo.path.join("docs").join("archive").join("tasks");
     fs::create_dir_all(&archive_dir).unwrap();
@@ -227,7 +304,7 @@ fn assert_root_help_is_navigational(dir: &Path, flag: &str) {
     let (code, stdout, stderr) = run_ctl(dir, &[flag], None);
     assert_eq!(code, 0, "root {flag} failed: {stderr}");
     let output = format!("{stdout}\n{stderr}").to_lowercase();
-    let groups = ["plan", "hook", "privacy", "lesson", "stitch"];
+    let groups = ["plan", "decision", "hook", "privacy", "lesson", "stitch"];
     for group in groups {
         assert!(
             output.contains(group),
@@ -261,6 +338,10 @@ fn assert_help_contract(dir: &Path) {
                 "expected old oid",
             ],
         ),
+        (
+            &["decision"],
+            &["decision", "init", "add", "validate", "migrate"],
+        ),
         (&["hook"], &["hook", "session-start", "pre-tool-use"]),
         (&["privacy"], &["privacy", "scan", "--staged"]),
         (&["lesson"], &["lesson", "list", "add"]),
@@ -274,6 +355,16 @@ fn assert_help_contract(dir: &Path) {
         (&["plan", "release"], &["plan", "release", "--force"]),
         (&["plan", "validate"], &["plan", "validate"]),
         (&["plan", "sync"], &["plan", "sync", "--from-index"]),
+        (
+            &["decision", "init"],
+            &["decision", "init", "--confirm-no-previous-ids"],
+        ),
+        (&["decision", "validate"], &["decision", "validate"]),
+        (&["decision", "add"], &["decision", "add", "--title"]),
+        (
+            &["decision", "migrate"],
+            &["decision", "migrate", "preview", "--confirm"],
+        ),
         (
             &["hook", "session-start"],
             &["hook", "session-start", "--host"],
@@ -2353,4 +2444,36 @@ fn privacy_scan_detects_force_added_env_and_requires_exact_identity_approval() {
     );
     assert_eq!(code, 1);
     assert!(stderr.contains("private-network address"));
+}
+
+#[test]
+fn english_and_ukrainian_references_keep_the_same_structure() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("docs");
+    let english = fs::read_to_string(docs.join("reference.md")).expect("read reference.md");
+    let ukrainian = fs::read_to_string(docs.join("reference.uk.md")).expect("read reference.uk.md");
+    assert_eq!(
+        reference_structure(&english),
+        reference_structure(&ukrainian)
+    );
+}
+
+fn reference_structure(text: &str) -> Vec<&'static str> {
+    let mut in_code_block = false;
+    let mut structure = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("```") {
+            in_code_block = !in_code_block;
+        } else if in_code_block {
+            continue;
+        } else if line.starts_with("## ") {
+            structure.push("h2");
+        } else if line.starts_with("### ") {
+            structure.push("h3");
+        } else if line.starts_with("<a id=") {
+            structure.push("anchor");
+        }
+    }
+    structure
 }

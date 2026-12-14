@@ -26,5 +26,6 @@
 | [`T-022`](./tasks/T-022.md) | `P1` | `done` (2026-12-09) | — | **Unify agent-ctl help** — Unify agent-ctl help |
 | [`T-023`](./tasks/T-023.md) | `P1` | `done` (2026-12-11) | — | **Prevent archived task ID reuse and preserve archive integrity** — Prevent archived task ID reuse and preserve archive integrity |
 | [`T-024`](./tasks/T-024.md) | `P1` | `done` (2026-12-10) | — | **Refresh visual presentation** — Apply a high-contrast monochrome visual style while preserving existing interactions. |
+| [`T-025`](./tasks/T-025.md) | `P1` | `done` (2026-12-14) | — | **Implement decision journal and migration** — Implement decision journal and migration |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
 <!-- END GENERATED TASKS -->

@@ -24,5 +24,5 @@ Use this skill as the single entry point for new features, enhancements, and ref
    - **Approach & Touched Modules**
    - **Acceptance Checks**
 {% else %}2. Post a compact 15-line Spec Card (*Goal, Non-Goals, Approach, Checks*) in chat for confirmation.
-{% endif %}3. If a library, storage format, or protocol choice is made, append **1 row** to `docs/decisions.md` instead of creating a separate ADR file.
-4. After implementation, run `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS){% if use_sharded_roadmap %}, set `status: done` in the card, and run `agent-ctl plan sync`{% endif %}.
+{% endif %}{% if include_decision_log %}3. If a library, storage format, or protocol choice is made, use `agent-ctl decision add` to record it in `docs/decisions.md`. Use `proposed` until the user explicitly approves it. Use `accepted` only after approval. Use `rejected` for declined choices. Use `superseded` with `--superseded-by` for a replaced decision. Treat generated examples as proposals, not approved decisions.
+{% endif %}{{ 4 if include_decision_log else 3 }}. After implementation, run `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS){% if use_sharded_roadmap %}, set `status: done` in the card, and run `agent-ctl plan sync`{% endif %}.

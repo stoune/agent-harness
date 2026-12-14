@@ -37,6 +37,20 @@ workflow_mode:
     - learn
   default: lite
 
+include_decision_log:
+  type: bool
+  help: Generate the decision log for the lite workflow.
+  default: true
+  when: "{{ workflow_mode == 'lite' }}"
+
+_skip_if_exists:
+  - "{% if workflow_mode == 'lite' %}docs/decisions.md{% endif %}"
+  - "{% if workflow_mode == 'lite' %}.github/decision-sequence.toml{% endif %}"
+
+_exclude:
+  - "{% if _copier_operation == 'update' or (workflow_mode == 'lite' and not include_decision_log) %}/docs/decisions.md{% endif %}"
+  - "{% if _copier_operation == 'update' or (workflow_mode == 'lite' and not include_decision_log) %}/.github/decision-sequence.toml{% endif %}"
+
 learn_git:
   type: bool
   help: Generate the beginner Git course outline.
@@ -75,7 +89,7 @@ learn_zig:
 
 include_starter_examples:
   type: bool
-  help: Generate stack-tailored starter examples (realistic T-001 spec card, pre-filled decisions rows, and docs/QUICKSTART-AGENT.md walkthrough).
+  help: Generate stack-tailored starter examples (realistic T-001 spec card, decision examples when the selected workflow includes a decision log, and docs/QUICKSTART-AGENT.md walkthrough).
   default: true
 
 use_sharded_roadmap:

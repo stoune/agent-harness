@@ -8,7 +8,7 @@
 |---|---|
 {% if use_sharded_roadmap %}| [`docs/tasks/T-001.md`](./tasks/T-001.md) | Зразок оформленої **Spec-картки** задачі з ціллю, обмеженнями (*Non-Goals*) та перевірками під ваш стек. |
 | [`docs/roadmap.md`](./roadmap.md) | Автоматичний індекс задач (оновлюється сам під час `git commit` або через `agent-ctl plan sync`). |
-{% endif %}{% if workflow_mode in ['lite', 'learn'] %}| [`docs/decisions.md`](./decisions.md) | Однотабличний журнал технічних рішень. |
+{% endif %}{% if workflow_mode == 'learn' or (workflow_mode == 'lite' and include_decision_log) %}| [`docs/decisions.md`](./decisions.md) | Однотабличний журнал технічних рішень. |
 {% endif %}| [`AGENTS.md`](../AGENTS.md) | Правила безпеки та межі репозиторію, які агент читає автоматично на старті сесії. |
 {% if workflow_mode == 'learn' %}| [`docs/learning/README.md`](./learning/README.md) | Плани вибраних навчальних треків; лабораторні створюються під час навчання. |
 {% endif %}
@@ -62,7 +62,7 @@ This walkthrough was tailored from your bootstrap interview (`workflow_mode = {{
 |---|---|
 {% if use_sharded_roadmap %}| [`docs/tasks/T-001.md`](./tasks/T-001.md) | Sample **1-Card Spec** showing Goal, Non-Goals, Touched Modules, and stack-specific Acceptance Checks. |
 | [`docs/roadmap.md`](./roadmap.md) | Auto-synced task index (`<= 25 KB`, updated automatically on `git commit` or via `agent-ctl plan sync`). |
-{% endif %}{% if workflow_mode in ['lite', 'learn'] %}| [`docs/decisions.md`](./decisions.md) | Single-table Decision Log for technical choices. |
+{% endif %}{% if workflow_mode == 'learn' or (workflow_mode == 'lite' and include_decision_log) %}| [`docs/decisions.md`](./decisions.md) | Single-table Decision Log for technical choices. |
 {% endif %}| [`AGENTS.md`](../AGENTS.md) | Repository boundaries and guardrails loaded automatically by the agent. |
 {% if workflow_mode == 'learn' %}| [`docs/learning/README.md`](./learning/README.md) | Selected course outlines; labs are created during the learning session. |
 {% endif %}
