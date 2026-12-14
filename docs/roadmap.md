@@ -8,7 +8,6 @@
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
-| [`T-016`](./tasks/T-016.md) | `P1` | `ready` (2026-12-08) | — | **Improve readability of agent explanations** — Make agent explanations and human-facing documentation understandable in this repository and generated projects. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
@@ -19,6 +18,7 @@
 | [`T-013`](./tasks/T-013.md) | `P1` | `done` (2026-12-08) | — | **Add fingerprinted privacy exceptions** — Suppress one privacy rule for a unique, hashed file fragment without line-number anchors. |
 | [`T-014`](./tasks/T-014.md) | `P1` | `done` (2026-12-08) | — | **Request interactive approval for guarded operations** — Offer an opt-in native approval prompt without weakening default denials. |
 | [`T-015`](./tasks/T-015.md) | `P1` | `done` (2026-12-08) | — | **Allow guarded Git stash operations** — Allow guarded Git stash operations |
+| [`T-016`](./tasks/T-016.md) | `P1` | `done` (2026-12-15) | — | **Improve readability of agent explanations** — Make agent explanations and human-facing documentation understandable in this repository and generated projects. |
 | [`T-017`](./tasks/T-017.md) | `P1` | `done` (2026-12-09) | — | **Add compatible Codex host adapter** — Codex hooks and shared skills verified by native, Windows, and POSIX E2E gates. |
 | [`T-018`](./tasks/T-018.md) | `P1` | `done` (2026-12-09) | — | **Use linear feature integration and safe branch cleanup** — Use linear feature integration and safe branch cleanup |
 | [`T-019`](./tasks/T-019.md) | `P1` | `done` (2026-12-09) | — | **Add task status filters to project board** — Add task status filters to project board |
