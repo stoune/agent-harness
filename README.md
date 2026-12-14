@@ -9,6 +9,8 @@
 
 `agent-harness` is a portable toolkit whose primary purpose is to support task workflows for people and AI coding agents. It provides planning instructions, task cards, and local coordination for both lightweight and more structured development processes.
 
+Its goal is a **one-person software factory**: a repeatable way for one developer to plan, build, review, and verify software with AI assistance. It aims to reduce routine work and token use while keeping decisions and responsibility with the developer.
+
 The local `agent-ctl` CLI supports that workflow by creating and validating cards, synchronizing roadmap indexes, and managing temporary claims across worktrees. Guardrails, privacy checks, stack-specific checks, and UI tools are supporting capabilities.
 
 It combines three parts:
