@@ -6,7 +6,7 @@
 
 | Boundary | Rule |
 |---|---|
-| Protected branches | Do not commit directly to or force-mutate `{{ protected_branches }}`. |
+| Protected branches | Do not commit directly to `{{ protected_branches }}` unless the user explicitly authorizes that specific commit. Never force-mutate these branches. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
 | Commit co-author setting | Before an agent-created commit, read `[guardrails].include_copilot_coauthor` in `.github/harness.toml`. |
 | Commit co-author enabled | If the setting is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
