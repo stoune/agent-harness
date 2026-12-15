@@ -9,6 +9,7 @@ USAGE:
 GROUPS:
   plan     Create and coordinate roadmap tasks.
   decision Manage decision journals.
+  workflow Validate and inspect workflow definitions.
   hook     Run IDE and Git guardrail hooks.
   privacy  Scan for selected private-data patterns.
   lesson   List and record lessons.
@@ -62,6 +63,17 @@ COMMANDS:
   migrate   Plan, preview, or apply a legacy journal migration.
 
 Run `agent-ctl decision <COMMAND> --help` for details.
+",
+        ),
+        "workflow" => Some(
+            "\
+USAGE: agent-ctl workflow <COMMAND> <FILE>
+
+COMMANDS:
+  validate  Validate a workflow definition.
+  show      Show its states, transitions, and instructional steps.
+
+These commands do not execute transitions or enforce approvals.
 ",
         ),
         "hook" => Some(
@@ -158,6 +170,16 @@ USAGE: agent-ctl plan sync [--check] [--from-index]
 Regenerate roadmap tables from task cards. --check reports differences instead
 of writing. --from-index uses staged cards and updates the index when needed;
 it can also update the worktree roadmap. The pre-commit hook uses this mode.
+"),
+        ("workflow", "validate") => Some("\
+USAGE: agent-ctl workflow validate <FILE>
+
+Validate a versioned TOML workflow definition without changing task data.
+"),
+        ("workflow", "show") => Some("\
+USAGE: agent-ctl workflow show <FILE>
+
+Show states, transitions, and informational steps without executing them.
 "),
         ("decision", "init") => Some("\
 USAGE: agent-ctl decision init --confirm-no-previous-ids

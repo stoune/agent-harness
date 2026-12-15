@@ -6,6 +6,7 @@ use crate::lessons;
 use crate::plan::{self, ClaimOptions, NewTaskOptions, ProgressOptions, StatusOptions};
 use crate::privacy;
 use crate::stitch;
+use crate::workflow;
 use std::env;
 
 mod help;
@@ -96,6 +97,13 @@ where
         }
         "plan" => dispatch_plan(&args[2..]),
         "decision" => dispatch_decision(&args[2..]),
+        "workflow" => match workflow::run(&args[2..]) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("ERROR: {error}");
+                1
+            }
+        },
         "hook" => dispatch_hook(&args[2..]),
         "stitch" => dispatch_stitch(&args[2..]),
         "lesson" => dispatch_lesson(&args[2..]),

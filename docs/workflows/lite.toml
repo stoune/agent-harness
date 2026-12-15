@@ -1,0 +1,60 @@
+# Illustrative process definition. Steps are instructions, not enforced rules.
+schema_version = 1
+id = "lite"
+revision = "1"
+initial = "request"
+
+[[states]]
+id = "request"
+label = "Classify request"
+category = "pending"
+
+[[states]]
+id = "micro"
+label = "Micro change"
+category = "active"
+
+[[states]]
+id = "feature"
+label = "Feature specification"
+category = "active"
+
+[[states]]
+id = "implementation"
+label = "Implementation and verification"
+category = "active"
+
+[[states]]
+id = "done"
+label = "Completed"
+category = "done"
+
+[[transitions]]
+from = "request"
+to = "micro"
+steps = ["For a clear change in at most two files, state goal, files, and checks in chat.", "For a high-risk change, flag the risk and ask whether to prepare a focused RFC first."]
+
+[[transitions]]
+from = "request"
+to = "feature"
+steps = ["For larger changes or UX edge cases, ask up to three focused questions and prepare one task card.", "If the roadmap is disabled, the task skill describes a compact card in chat instead.", "For a high-risk change, flag the risk and ask whether to prepare a focused RFC first.", "Confirm the card before implementation."]
+
+[[transitions]]
+from = "micro"
+to = "implementation"
+steps = ["Implement without creating planning documents."]
+
+[[transitions]]
+from = "feature"
+to = "implementation"
+steps = ["After confirmation, implement the agreed scope."]
+
+[[transitions]]
+from = "implementation"
+to = "done"
+steps = ["Record significant technical choices in the decision journal if enabled.", "Run relevant checks and the repository fast gates; report results.", "For a task card, update its status and synchronize the roadmap if enabled.", "Before a commit or publication, run the staged privacy scan."]
+
+[[transitions]]
+from = "implementation"
+to = "feature"
+steps = ["Return to the specification if the agreed scope needs revision."]

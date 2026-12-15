@@ -128,6 +128,52 @@ fn decision_validate_reports_missing_journal() {
 }
 
 #[test]
+fn workflow_cli_validates_and_shows_without_changing_definition() {
+    let repo = TempRepo::new("workflow");
+    let file = repo.path.join("workflow.toml");
+    let definition = "schema_version = 1\nid = \"review\"\nrevision = \"1\"\ninitial = \"draft\"\n[[states]]\nid = \"draft\"\nlabel = \"Draft\"\ncategory = \"pending\"\n[[states]]\nid = \"done\"\nlabel = \"Done\"\ncategory = \"done\"\n[[transitions]]\nfrom = \"draft\"\nto = \"done\"\nsteps = [\"Review\"]\n";
+    fs::write(&file, definition).unwrap();
+    for action in ["validate", "show"] {
+        let (code, stdout, stderr) =
+            run_ctl(&repo.path, &["workflow", action, "workflow.toml"], None);
+        assert_eq!(code, 0, "{action} failed: {stderr}");
+        assert!(stdout.contains(if action == "show" {
+            "draft -> done"
+        } else {
+            "valid"
+        }));
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), definition);
+    fs::write(
+        &file,
+        definition.replace("to = \"done\"", "to = \"missing\""),
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(&repo.path, &["workflow", "show", "workflow.toml"], None);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("unknown state"));
+}
+
+#[test]
+fn repository_workflow_examples_validate_and_show() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for (name, expected) in [
+        ("lite", "request -> micro"),
+        ("standard", "technical_proposal -> task_breakdown"),
+    ] {
+        let path = format!("docs/workflows/{name}.toml");
+        for action in ["validate", "show"] {
+            let (code, stdout, stderr) = run_ctl(root, &["workflow", action, &path], None);
+            assert_eq!(code, 0, "{name} {action} failed: {stderr}");
+            if action == "show" {
+                assert!(stdout.contains(expected), "{name} missing {expected}");
+                assert!(stdout.contains("no conditions or transitions are enforced"));
+            }
+        }
+    }
+}
+
+#[test]
 fn decision_cli_migrates_reviews_and_adds_without_losing_content() {
     let repo = TempRepo::new("decision-migration");
     fs::create_dir_all(repo.path.join(".github")).unwrap();
@@ -304,7 +350,9 @@ fn assert_root_help_is_navigational(dir: &Path, flag: &str) {
     let (code, stdout, stderr) = run_ctl(dir, &[flag], None);
     assert_eq!(code, 0, "root {flag} failed: {stderr}");
     let output = format!("{stdout}\n{stderr}").to_lowercase();
-    let groups = ["plan", "decision", "hook", "privacy", "lesson", "stitch"];
+    let groups = [
+        "plan", "decision", "workflow", "hook", "privacy", "lesson", "stitch",
+    ];
     for group in groups {
         assert!(
             output.contains(group),

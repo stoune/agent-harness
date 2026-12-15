@@ -4,6 +4,7 @@ A compact replacement for separate `PRD / RFC / ADR` documents. When the project
 
 | Date | Decision | Rationale | Rejected Alternative |
 |---|---|---|---|
+| 2026-12-15 | Use strict versioned TOML definitions for read-only workflow inspection | Reuse the existing parser and reject unsupported rules instead of implying they are enforced | Add a parser dependency or silently ignore unknown fields |
 | 2026-12-15 | Use independent release tags: `vX.Y.Z` for the Copier template and `agent-ctl/vX.Y.Z` for the CLI | Copier can select template versions while the CLI has its own release sequence | One shared version sequence or CLI tags that Copier may interpret as template versions |
 | 2026-11-30 | Simplified `lite` workflow (`Micro` in chat + `1-Card Spec` in `docs/tasks/<ID>.md` + this table) | Removes bureaucracy and confusion between `PRD`, `RFC`, and `ADR` for daily tasks (based on Thoughtworks / Shape Up practice) | Separate `docs/prd/`, `docs/rfcs/`, `docs/adr/` folders and incoming `DESIGN-SEED` files |
 | 2026-11-28 | `Copier` templating with `.copier-answers.yml` | Supports safe updates of connected projects through `copier update` (`3-way merge`) without overwriting local edits | One-time file copying by script or `git subtree` |

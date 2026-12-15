@@ -1,0 +1,60 @@
+# Illustrative process definition. Steps are instructions, not enforced rules.
+schema_version = 1
+id = "standard"
+revision = "1"
+initial = "requirements"
+
+[[states]]
+id = "requirements"
+label = "Product requirements"
+category = "pending"
+
+[[states]]
+id = "technical_proposal"
+label = "Technical proposal"
+category = "active"
+
+[[states]]
+id = "task_breakdown"
+label = "Implementation task breakdown"
+category = "active"
+
+[[states]]
+id = "implementation"
+label = "Implementation and verification"
+category = "active"
+
+[[states]]
+id = "done"
+label = "Completed"
+category = "done"
+
+[[transitions]]
+from = "requirements"
+to = "technical_proposal"
+steps = ["Start from an approved product requirement or PRD.", "Describe goals, architecture, contracts, failure modes, and checks in an RFC."]
+
+[[transitions]]
+from = "technical_proposal"
+to = "requirements"
+steps = ["Return for clarification if requirements are incomplete or change."]
+
+[[transitions]]
+from = "technical_proposal"
+to = "task_breakdown"
+steps = ["Obtain acceptance of the RFC before decomposing it.", "Record substantial architectural decisions separately when needed."]
+
+[[transitions]]
+from = "task_breakdown"
+to = "implementation"
+steps = ["If the roadmap is enabled, create independent, file-disjoint task cards and synchronize and validate the roadmap.", "Otherwise, list verifiable implementation slices in the RFC."]
+
+[[transitions]]
+from = "implementation"
+to = "technical_proposal"
+steps = ["Return to the technical proposal when implementation reveals a material design change."]
+
+[[transitions]]
+from = "implementation"
+to = "done"
+steps = ["Run relevant checks and the repository fast gates; report results and update task status.", "Before a commit or publication, run the staged privacy scan."]

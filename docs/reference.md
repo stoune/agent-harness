@@ -161,6 +161,39 @@ agent-ctl plan sync [--check] [--from-index]
 
 Start with the simple [claim explanation](./claims-git-refs.md). It also has separate levels for the data model and implementation diagrams.
 
+### Workflow definitions (`workflow`)
+
+`agent-ctl workflow validate <FILE>` checks a TOML definition.
+`agent-ctl workflow show <FILE>` prints its states, transitions and steps.
+Both commands only read the file: they do not change tasks, execute steps,
+check approvals or enforce transitions.
+
+See the [process guide](./workflows/README.md) and repository examples:
+[lite](./workflows/lite.toml) and [standard](./workflows/standard.toml). They illustrate the generated
+instructions; they are not executable processes or task-card statuses. From
+the repository root, inspect and check both:
+
+```powershell
+.\scripts\Build-AgentCtl.ps1 -Mode Native
+.\agent-ctl\target\release\agent-ctl.exe workflow validate .\docs\workflows\lite.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow show .\docs\workflows\lite.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow validate .\docs\workflows\standard.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow show .\docs\workflows\standard.toml
+```
+
+States have unique lowercase ASCII IDs, labels, and categories `pending`,
+`active`, `blocked`, or `done`. IDs use letters, digits, `_`, or `-`.
+Each transition must reference existing states and be unique; every state must
+be reachable from `initial`. A transition may return to an earlier state.
+`steps` are optional descriptive text, not executable checks. Unknown fields,
+including approval rules, are rejected rather than silently ignored.
+`revision` is a nonempty label, not a verified immutable snapshot.
+
+Steps such as requesting human approval are only instructions; this version
+cannot prove or enforce approval. No workflow is attached to existing task
+cards automatically. Change a transition target in a copy of an example to an
+undefined ID to see the validation error.
+
 ### Decision Journal (`decision`)
 
 For a lite project with the journal enabled, validate it and add a decision:

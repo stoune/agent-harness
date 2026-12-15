@@ -157,6 +157,40 @@ agent-ctl plan sync [--check] [--from-index]
 
 Почніть із простого пояснення в [описі бронювань](./claims-git-refs.uk.md). Далі в ньому є окремі рівні про дані та внутрішню реалізацію з діаграмами.
 
+### Визначення процесів (`workflow`)
+
+`agent-ctl workflow validate <FILE>` перевіряє визначення у форматі TOML.
+`agent-ctl workflow show <FILE>` показує його стани, переходи та кроки.
+Обидві команди лише читають файл: вони не змінюють задачі, не виконують
+кроки й не перевіряють погодження або дозволеність реальних переходів.
+
+Див. [опис процесів](./workflows/README.uk.md) і приклади:
+[lite](./workflows/lite.toml) та [standard](./workflows/standard.toml).
+Вони ілюструють інструкції шаблону,
+але не є виконуваними процесами чи статусами карток. Із кореня репозиторію
+перевірте й перегляньте обидва:
+
+```powershell
+.\scripts\Build-AgentCtl.ps1 -Mode Native
+.\agent-ctl\target\release\agent-ctl.exe workflow validate .\docs\workflows\lite.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow show .\docs\workflows\lite.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow validate .\docs\workflows\standard.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow show .\docs\workflows\standard.toml
+```
+
+Стани мають унікальні ID з малих латинських літер, цифр, `_` або `-`,
+назви та категорії `pending`, `active`, `blocked` або `done`. Кожен перехід
+має посилатися на наявні стани й бути унікальним; усі стани мають бути
+досяжні з `initial`. Дозволено повертатися до попереднього стану.
+Необов'язкові `steps` — пояснення, а не виконувані перевірки. Невідомі поля,
+зокрема правила погодження, відхиляються. `revision` — непорожня позначка,
+а не перевірений незмінний знімок.
+
+Крок на кшталт запиту погодження людини є лише інструкцією: ця версія не
+доводить і не забезпечує погодження. Процес автоматично не прив'язується до
+наявних карток. Щоб побачити помилку перевірки, змініть ціль переходу на
+невідомий ID у копії прикладу.
+
 ### Журнал рішень (`decision`)
 
 У `lite` з увімкненим журналом перевірте його та додайте рішення:
