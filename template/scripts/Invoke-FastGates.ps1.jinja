@@ -69,12 +69,10 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         if (Test-Path '.\tach.toml') {
-            if (Get-Command tach -ErrorAction SilentlyContinue) {
-                & tach check
-                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                & tach check-external
-                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
+            & uv run --locked tach check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & uv run --locked tach check-external
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
 {% if python_type_checker in ['mypy', 'both'] %}        & uv run --locked python -I -m mypy . --no-error-summary
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

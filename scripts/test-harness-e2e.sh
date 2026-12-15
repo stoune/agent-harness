@@ -98,6 +98,12 @@ test_python_checker_profile() {
   if grep -Fq '{%' "$skill_file" || grep -Fq '{%' "$instructions_file"; then
     fail "$profile_name contains unrendered Jinja in Python documentation"
   fi
+  for python_doc in "$skill_file" "$instructions_file"; do
+    for tach_command in 'tach check' 'tach check-external'; do
+      grep -Fq "uv run --locked $tach_command" "$python_doc" || fail "$profile_name documentation omitted locked $tach_command"
+    done
+    if grep -Fq '`tach check' "$python_doc"; then fail "$profile_name documentation invokes global tach"; fi
+  done
 
   case "$checker" in
     default)
@@ -134,6 +140,9 @@ test_python_checker_profile() {
   if ! (cd "$profile_dir" && HOME="$FAKE_PY_HOME" PATH="$FAKE_PY_TOOLS:$PATH" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
     fail "$profile_name FastGates failed with successful fake checkers"
   fi
+  for tach_command in 'tach check' 'tach check-external'; do
+    grep -Fxq "run --locked $tach_command" "$UV_LOG" || fail "$profile_name did not execute locked $tach_command"
+  done
   case "$checker" in
     default)
       grep -Fq 'run --locked python -I -m mypy .' "$UV_LOG" || fail "default profile did not execute mypy"
@@ -152,6 +161,15 @@ test_python_checker_profile() {
       ;;
   esac
 
+  mv "$profile_dir/tach.toml" "$profile_dir/tach.toml.disabled"
+  : > "$UV_LOG"
+  if ! (cd "$profile_dir" && HOME="$FAKE_PY_HOME" PATH="$FAKE_PY_TOOLS:$PATH" sh ./scripts/fast-gates.sh >/dev/null 2>&1); then
+    fail "$profile_name FastGates failed without tach.toml"
+  fi
+  if grep -Fq 'run --locked tach ' "$UV_LOG"; then fail "$profile_name ran tach without tach.toml"; fi
+  mv "$profile_dir/tach.toml.disabled" "$profile_dir/tach.toml"
+
+  failures="tach check|tach check-external|$failures"
   old_ifs="$IFS"
   IFS='|'
   for failure in $failures; do
@@ -163,6 +181,9 @@ test_python_checker_profile() {
       fail "$profile_name hid failing checker '$failure'"
     fi
     grep -Fq "run --locked $failure" "$UV_LOG" || fail "$profile_name did not invoke failing checker '$failure'"
+    if [ "$failure" = "tach check" ] && grep -Fxq 'run --locked tach check-external' "$UV_LOG"; then
+      fail "$profile_name continued after tach check failed"
+    fi
     if [ "$checker" = "both" ] && [ "$failure" = "python -I -m mypy ." ] \
       && grep -Fq 'run --locked python -I -m ty check' "$UV_LOG"; then
       fail "both continued after mypy failed"
@@ -546,12 +567,7 @@ case "$*" in
 esac
 exit 0
 EOF
-cat > "$FAKE_PY_TOOLS/tach" <<'EOF'
-#!/usr/bin/env sh
-printf 'tach %s\n' "$*" >> "$UV_LOG"
-exit 0
-EOF
-chmod +x "$FAKE_PY_TOOLS/uv" "$FAKE_PY_TOOLS/tach"
+chmod +x "$FAKE_PY_TOOLS/uv"
 test_python_checker_profile python-default default
 test_python_checker_profile python-ty ty
 test_python_checker_profile python-both both

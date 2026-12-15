@@ -40,9 +40,9 @@ fi
 if [ -f "./pyproject.toml" ]; then
   uv run --locked ruff check --quiet
   uv run --locked ruff format --check --quiet
-  if [ -f "./tach.toml" ] && command -v tach >/dev/null 2>&1; then
-    tach check
-    tach check-external
+  if [ -f "./tach.toml" ]; then
+    uv run --locked tach check
+    uv run --locked tach check-external
   fi
 {% if python_type_checker in ['mypy', 'both'] %}  uv run --locked python -I -m mypy . --no-error-summary
 {% endif %}{% if python_type_checker in ['ty', 'both'] %}  uv run --locked python -I -m ty check

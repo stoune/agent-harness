@@ -10,9 +10,9 @@ description: Run Python lint, format, module boundary, selected Python type chec
 1. Lint and format check:
    - `uv run --locked ruff check`
    - `uv run --locked ruff format --check`
-2. Module and external dependency boundaries (if `tach` is installed):
-   - `tach check`
-   - `tach check-external`
+2. Module and external dependency boundaries (if `tach.toml` exists):
+   - `uv run --locked tach check`
+   - `uv run --locked tach check-external`
 3. Static type verification using the project-selected checker:
 {% if python_type_checker in ['mypy', 'both'] %}   - `uv run --locked python -I -m mypy .`
 {% endif %}{% if python_type_checker in ['ty', 'both'] %}   - `uv run --locked python -I -m ty check`

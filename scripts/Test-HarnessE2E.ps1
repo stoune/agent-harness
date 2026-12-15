@@ -550,11 +550,6 @@ exit /b 0
 '@ | Set-Content -Path (Join-Path $FakeTools 'uv.cmd') -Encoding ascii
     @'
 @echo off
-echo tach %*>>"%UV_LOG%"
-exit /b 0
-'@ | Set-Content -Path (Join-Path $FakeTools 'tach.cmd') -Encoding ascii
-    @'
-@echo off
 echo mypy>>"%PATH_ONLY_LOG%"
 exit /b 0
 '@ | Set-Content -Path (Join-Path $FakeTools 'mypy.cmd') -Encoding ascii
@@ -597,6 +592,12 @@ exit /b 0
         Assert-True (-not (Test-Path (Join-Path $pythonProfileDir 'uv.lock'))) "$($profile.Name) unexpectedly generated uv.lock"
         Assert-True (-not $skillText.Contains('{%')) "$($profile.Name) skill contains unrendered Jinja"
         Assert-True (-not $instructionsText.Contains('{%')) "$($profile.Name) Python instructions contain unrendered Jinja"
+        foreach ($doc in @($skillText, $instructionsText)) {
+            foreach ($tachCommand in @('tach check', 'tach check-external')) {
+                Assert-True ($doc.Contains("uv run --locked $tachCommand")) "$($profile.Name) documentation omitted locked $tachCommand"
+            }
+            Assert-True (-not $doc.Contains('`tach check')) "$($profile.Name) documentation invokes global tach"
+        }
         foreach ($selected in $profile.Selected) {
             Assert-True ($gateText.Contains("uv run --locked $selected")) "$($profile.Name) omitted selected checker '$selected'"
             Assert-True ($skillText.Contains("uv run --locked $selected")) "$($profile.Name) skill omitted selected checker '$selected'"
@@ -620,6 +621,10 @@ exit /b 0
             Pop-Location
         }
         $successLog = Get-Content -Raw $env:UV_LOG
+        $successLines = @(Get-Content $env:UV_LOG)
+        foreach ($tachCommand in @('tach check', 'tach check-external')) {
+            Assert-True ($successLines -contains "run --locked $tachCommand") "$($profile.Name) did not execute locked $tachCommand"
+        }
         foreach ($selected in $profile.Selected) {
             Assert-True ($successLog.Contains("run --locked $selected")) "$($profile.Name) did not execute '$selected'"
         }
@@ -627,7 +632,16 @@ exit /b 0
             Assert-True (-not $successLog.Contains("run --locked $unselected")) "$($profile.Name) executed unselected checker '$unselected'"
         }
 
-        foreach ($failure in $profile.Failures) {
+        $tachConfig = Join-Path $pythonProfileDir 'tach.toml'
+        Move-Item -LiteralPath $tachConfig -Destination "$tachConfig.disabled"
+        [System.IO.File]::WriteAllText($env:UV_LOG, '')
+        & (Get-Process -Id $PID).Path -NoLogo -NoProfile -File $gatePath
+        Assert-True ($LASTEXITCODE -eq 0) "$($profile.Name) FastGates failed without tach.toml"
+        $noTachLog = Get-Content -Raw $env:UV_LOG
+        Assert-True (-not $noTachLog.Contains('run --locked tach ')) "$($profile.Name) ran tach without tach.toml"
+        Move-Item -LiteralPath "$tachConfig.disabled" -Destination $tachConfig
+
+        foreach ($failure in (@('tach check', 'tach check-external') + $profile.Failures)) {
             [System.IO.File]::WriteAllText($env:UV_LOG, '')
             $env:UV_FAIL_MATCH = $failure
             Push-Location $pythonProfileDir
@@ -640,6 +654,9 @@ exit /b 0
             Assert-True ($gateExit -ne 0) "$($profile.Name) hid the failing checker '$failure'"
             $failureLog = Get-Content -Raw $env:UV_LOG
             Assert-True ($failureLog.Contains("run --locked $failure")) "$($profile.Name) did not invoke failing checker '$failure'"
+            if ($failure -eq 'tach check') {
+                Assert-True (-not (@(Get-Content $env:UV_LOG) -contains 'run --locked tach check-external')) "$($profile.Name) continued after tach check failed"
+            }
             if ($profile.Checker -eq 'both' -and $failure -eq 'python -I -m mypy .') {
                 Assert-True (-not $failureLog.Contains('run --locked python -I -m ty check')) 'both continued after mypy failed'
             }
