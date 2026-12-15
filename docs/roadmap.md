@@ -8,7 +8,6 @@
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
-| [`T-026`](./tasks/T-026.md) | `P1` | `blocked` (2026-12-14) | — | **Run template Tach checks through uv** — Run template Tach checks through uv |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
@@ -28,6 +27,7 @@
 | [`T-023`](./tasks/T-023.md) | `P1` | `done` (2026-12-11) | — | **Prevent archived task ID reuse and preserve archive integrity** — Prevent archived task ID reuse and preserve archive integrity |
 | [`T-024`](./tasks/T-024.md) | `P1` | `done` (2026-12-10) | — | **Refresh visual presentation** — Apply a high-contrast monochrome visual style while preserving existing interactions. |
 | [`T-025`](./tasks/T-025.md) | `P1` | `done` (2026-12-14) | — | **Implement decision journal and migration** — Implement decision journal and migration |
+| [`T-026`](./tasks/T-026.md) | `P1` | `done` (2026-12-14) | — | **Run template Tach checks through uv** — Run template Tach checks through uv |
 | [`T-027`](./tasks/T-027.md) | `P1` | `done` (2026-12-15) | — | **Validate declarative workflow definitions** — Validate declarative workflow definitions |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
 <!-- END GENERATED TASKS -->
