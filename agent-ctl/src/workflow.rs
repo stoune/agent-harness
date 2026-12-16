@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod card_graph;
 mod graph;
 pub mod resolver;
 pub mod write;

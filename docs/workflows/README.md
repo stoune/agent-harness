@@ -43,6 +43,14 @@ implementation slices. Document substantial architectural decisions separately
 when needed. This example does not require every request to produce both a
 standalone PRD and RFC; it illustrates the structured path when chosen.
 
+## Shared card lifecycle
+
+[cards-v1.toml](./cards-v1.toml) is a schema 2 card graph, separate from the
+schema 1 process examples above. It includes a review return path, a blocked
+pause/resume path, and a `dependencies_done` guard. The guard evaluator uses
+dependency facts supplied by its caller; it does not read or modify task cards.
+The current file-based workflow CLI still accepts schema 1 only.
+
 ## Try the workflow CLI
 
 Follow the commands in the

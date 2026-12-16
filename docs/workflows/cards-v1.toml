@@ -1,0 +1,60 @@
+schema_version = 2
+scope = "card"
+id = "delivery"
+revision = "1"
+initial = "queue"
+
+[[states]]
+id = "queue"
+label = "Queue"
+category = "pending"
+status = "ready"
+
+[[states]]
+id = "doing"
+label = "In progress"
+category = "active"
+status = "in_progress"
+
+[[states]]
+id = "review"
+label = "Review"
+category = "active"
+status = "in_progress"
+
+[[states]]
+id = "blocked"
+label = "Blocked"
+category = "blocked"
+status = "blocked"
+
+[[states]]
+id = "done"
+label = "Done"
+category = "done"
+status = "done"
+
+[[transitions]]
+from = "queue"
+to = "doing"
+requires = ["dependencies_done"]
+
+[[transitions]]
+from = "doing"
+to = "blocked"
+
+[[transitions]]
+from = "blocked"
+to = "doing"
+
+[[transitions]]
+from = "doing"
+to = "review"
+
+[[transitions]]
+from = "review"
+to = "doing"
+
+[[transitions]]
+from = "review"
+to = "done"
