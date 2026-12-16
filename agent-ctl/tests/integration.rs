@@ -158,6 +158,86 @@ fn workflow_cli_validates_and_shows_without_changing_definition() {
 }
 
 #[test]
+fn workflow_cli_starts_and_executes_only_declared_transitions() {
+    let repo = TempRepo::new("workflow-transition");
+    let definition = "schema_version = 1\nid = \"review\"\nrevision = \"1\"\ninitial = \"draft\"\n[[states]]\nid = \"draft\"\nlabel = \"Draft\"\ncategory = \"pending\"\n[[states]]\nid = \"review\"\nlabel = \"Review\"\ncategory = \"active\"\n[[states]]\nid = \"done\"\nlabel = \"Done\"\ncategory = \"done\"\n[[transitions]]\nfrom = \"draft\"\nto = \"review\"\nsteps = [\"Ask for review.\"]\n[[transitions]]\nfrom = \"review\"\nto = \"done\"\n";
+    fs::write(repo.path.join("workflow.toml"), definition).unwrap();
+    let instance = "instance.toml";
+
+    let (code, stdout, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "start", "workflow.toml", instance],
+        None,
+    );
+    assert_eq!(code, 0, "start failed: {stderr}");
+    assert!(stdout.contains("at state draft"));
+    let original_instance = fs::read_to_string(repo.path.join(instance)).unwrap();
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "start", "workflow.toml", instance],
+        None,
+    );
+    assert_ne!(code, 0, "start must not overwrite an existing instance");
+    assert!(stderr.contains("failed to create instance"));
+    assert_eq!(
+        fs::read_to_string(repo.path.join(instance)).unwrap(),
+        original_instance
+    );
+
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "transition", "workflow.toml", instance, "done"],
+        None,
+    );
+    assert_ne!(code, 0, "undeclared transition must fail");
+    assert!(stderr.contains("transition draft -> done is not allowed"));
+
+    let (code, stdout, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "status", "workflow.toml", instance],
+        None,
+    );
+    assert_eq!(code, 0, "status failed: {stderr}");
+    assert!(stdout.ends_with(": draft\n"));
+
+    let (code, stdout, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "workflow",
+            "transition",
+            "workflow.toml",
+            instance,
+            "review",
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "declared transition failed: {stderr}");
+    assert!(stdout.contains("draft -> review"));
+
+    let (code, stdout, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "status", "workflow.toml", instance],
+        None,
+    );
+    assert_eq!(code, 0, "status failed: {stderr}");
+    assert!(stdout.ends_with(": review\n"));
+
+    fs::write(
+        repo.path.join("workflow.toml"),
+        definition.replace("label = \"Draft\"", "label = \"Updated draft\""),
+    )
+    .unwrap();
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &["workflow", "status", "workflow.toml", instance],
+        None,
+    );
+    assert_ne!(code, 0, "changed definition must reject the old instance");
+    assert!(stderr.contains("workflow definition changed"));
+}
+
+#[test]
 fn repository_workflow_examples_validate_and_show() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     for (name, expected) in [
@@ -170,7 +250,7 @@ fn repository_workflow_examples_validate_and_show() {
             assert_eq!(code, 0, "{name} {action} failed: {stderr}");
             if action == "show" {
                 assert!(stdout.contains(expected), "{name} missing {expected}");
-                assert!(stdout.contains("no conditions or transitions are enforced"));
+                assert!(stdout.contains("conditions and approvals are not enforced"));
             }
         }
     }

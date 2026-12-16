@@ -29,6 +29,7 @@
 | [`T-025`](./tasks/T-025.md) | `P1` | `done` (2026-12-14) | — | **Implement decision journal and migration** — Implement decision journal and migration |
 | [`T-026`](./tasks/T-026.md) | `P1` | `done` (2026-12-14) | — | **Run template Tach checks through uv** — Run template Tach checks through uv |
 | [`T-027`](./tasks/T-027.md) | `P1` | `done` (2026-12-15) | — | **Validate declarative workflow definitions** — Validate declarative workflow definitions |
+| [`T-028`](./tasks/T-028.md) | `P1` | `done` (2026-12-15) | — | **Execute declared workflow transitions** — Persist and enforce workflow-instance transitions. |
 | [`T-030`](./tasks/T-030.md) | `P1` | `done` (2026-12-23) | — | **Allow approved tag and hotfix pushes** — Allow exact-approved tags and hotfix branches through pre-push |
 | [`T-031`](./tasks/T-031.md) | `P1` | `done` (2026-12-27) | — | **Add OpenCode permission guardrails** — Add native OpenCode permissions and subdirectory skill discovery |
 | [`T-032`](./tasks/T-032.md) | `P1` | `done` (2026-12-27) | — | **Allow plain switches to main and sandboxed claims** — Let agents work on main when asked and claim tasks from the Codex sandbox |

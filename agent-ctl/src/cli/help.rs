@@ -9,7 +9,7 @@ USAGE:
 GROUPS:
   plan     Create and coordinate roadmap tasks.
   decision Manage decision journals.
-  workflow Validate and inspect workflow definitions.
+  workflow Validate definitions and execute declared state transitions.
   hook     Run IDE and Git guardrail hooks.
   privacy  Scan for selected private-data patterns.
   lesson   List and record lessons.
@@ -67,13 +67,17 @@ Run `agent-ctl decision <COMMAND> --help` for details.
         ),
         "workflow" => Some(
             "\
-USAGE: agent-ctl workflow <COMMAND> <FILE>
+USAGE: agent-ctl workflow <COMMAND> <DEFINITION> [INSTANCE] [TO]
 
 COMMANDS:
   validate  Validate a workflow definition.
   show      Show its states, transitions, and instructional steps.
+  start     Create an instance at the definition's initial state.
+  status    Show an instance's current state.
+  transition Move an instance along a declared transition.
 
-These commands do not execute transitions or enforce approvals.
+Transitions update only the instance state. Instructional steps and approvals
+are not executed or enforced. Instances reject changed definitions.
 ",
         ),
         "hook" => Some(
@@ -179,7 +183,24 @@ Validate a versioned TOML workflow definition without changing task data.
         ("workflow", "show") => Some("\
 USAGE: agent-ctl workflow show <FILE>
 
-Show states, transitions, and informational steps without executing them.
+Show states, transitions, and informational steps.
+"),
+        ("workflow", "start") => Some("\
+USAGE: agent-ctl workflow start <DEFINITION> <INSTANCE>
+
+Create a new instance at the definition's initial state. The instance is bound
+to the exact definition contents and cannot overwrite an existing file.
+"),
+        ("workflow", "status") => Some("\
+USAGE: agent-ctl workflow status <DEFINITION> <INSTANCE>
+
+Show the current state if the instance still matches the workflow definition.
+"),
+        ("workflow", "transition") => Some("\
+USAGE: agent-ctl workflow transition <DEFINITION> <INSTANCE> <TO>
+
+Persist a transition only when the definition declares an edge from the
+instance's current state to <TO>. This does not execute steps or approvals.
 "),
         ("decision", "init") => Some("\
 USAGE: agent-ctl decision init --confirm-no-previous-ids

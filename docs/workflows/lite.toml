@@ -25,6 +25,11 @@ label = "Implementation and verification"
 category = "active"
 
 [[states]]
+id = "blocked"
+label = "Blocked"
+category = "blocked"
+
+[[states]]
 id = "done"
 label = "Completed"
 category = "done"
@@ -48,6 +53,16 @@ steps = ["Implement without creating planning documents."]
 from = "feature"
 to = "implementation"
 steps = ["After confirmation, implement the agreed scope."]
+
+[[transitions]]
+from = "implementation"
+to = "blocked"
+steps = ["Record why progress is blocked."]
+
+[[transitions]]
+from = "blocked"
+to = "implementation"
+steps = ["Resume implementation after the blocker is resolved."]
 
 [[transitions]]
 from = "implementation"

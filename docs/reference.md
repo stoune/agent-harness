@@ -179,13 +179,14 @@ Start with the simple [claim explanation](./claims-git-refs.md). It also has sep
 
 `agent-ctl workflow validate <FILE>` checks a TOML definition.
 `agent-ctl workflow show <FILE>` prints its states, transitions and steps.
-Both commands only read the file: they do not change tasks, execute steps,
-check approvals or enforce transitions.
+Use `agent-ctl workflow start <DEFINITION> <INSTANCE>` to create an instance at
+the initial state, `status` to read it, and
+`transition <DEFINITION> <INSTANCE> <TO>` to move it along a declared edge.
 
 See the [process guide](./workflows/README.md) and repository examples:
 [lite](./workflows/lite.toml) and [standard](./workflows/standard.toml). They illustrate the generated
-instructions; they are not executable processes or task-card statuses. From
-the repository root, inspect and check both:
+process examples; they are not task-card statuses. From the repository root,
+inspect and check both:
 
 ```powershell
 .\scripts\Build-AgentCtl.ps1 -Mode Native
@@ -203,10 +204,28 @@ be reachable from `initial`. A transition may return to an earlier state.
 including approval rules, are rejected rather than silently ignored.
 `revision` is a nonempty label, not a verified immutable snapshot.
 
-Steps such as requesting human approval are only instructions; this version
-cannot prove or enforce approval. No workflow is attached to existing task
-cards automatically. Change a transition target in a copy of an example to an
-undefined ID to see the validation error.
+Instances are separate TOML files. `start` does not overwrite an existing
+instance. Each instance records the workflow ID, revision, exact definition
+SHA-256, and current state. A definition edit makes the instance stale; this
+version requires starting a new instance and does not migrate it. A transition
+changes only the current state. The file is atomically replaced for readers,
+but power-loss durability is not guaranteed. Use one writer per instance;
+concurrent transitions are not coordinated.
+
+The CLI executes declared state changes, but does not execute natural-language
+`steps`, prove human approval, run commands, or update task-card status.
+Transitions are therefore manually invoked. To try it, use a temporary
+instance path:
+
+```powershell
+.\agent-ctl\target\release\agent-ctl.exe workflow start .\docs\workflows\lite.toml .\lite-instance.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow status .\docs\workflows\lite.toml .\lite-instance.toml
+.\agent-ctl\target\release\agent-ctl.exe workflow transition .\docs\workflows\lite.toml .\lite-instance.toml micro
+```
+
+Change a transition target to an undefined ID in a copy of a definition to
+see a validation error. Try a valid but undeclared transition on an instance
+to see it rejected without changing the state.
 
 ### Decision Journal (`decision`)
 

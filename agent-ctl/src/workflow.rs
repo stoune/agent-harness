@@ -1,221 +1,267 @@
+use graph::Workflow;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Debug, Deserialize)]
+mod graph;
+pub mod resolver;
+pub mod write;
+
+static INSTANCE_FILE_NONCE: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Workflow {
-    #[serde(rename = "schema_version")]
-    _schema_version: u32,
-    id: String,
-    revision: String,
-    initial: String,
-    states: Vec<State>,
-    transitions: Vec<Transition>,
-}
-
-#[derive(Deserialize)]
-struct SchemaHeader {
+struct WorkflowInstance {
     schema_version: u32,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct State {
-    id: String,
-    label: String,
-    category: Category,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Category {
-    Pending,
-    Active,
-    Blocked,
-    Done,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Transition {
-    from: String,
-    to: String,
-    #[serde(default)]
-    steps: Vec<String>,
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id
-            .bytes()
-            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_' || ch == b'-')
-}
-
-fn validate(text: &str) -> Result<Workflow, String> {
-    let header: SchemaHeader =
-        toml::from_str(text).map_err(|error| format!("invalid workflow TOML: {error}"))?;
-    if header.schema_version != 1 {
-        return Err(format!(
-            "unsupported workflow schema version {}; expected 1",
-            header.schema_version
-        ));
-    }
-    let workflow: Workflow =
-        toml::from_str(text).map_err(|error| format!("invalid workflow TOML: {error}"))?;
-    if !valid_id(&workflow.id) {
-        return Err("workflow id must use lowercase ASCII letters, digits, '-' or '_'".into());
-    }
-    if workflow.revision.trim().is_empty() {
-        return Err("workflow revision must not be empty".into());
-    }
-    let mut states = BTreeSet::new();
-    for state in &workflow.states {
-        if !valid_id(&state.id) {
-            return Err(format!("invalid state id {:?}", state.id));
-        }
-        if state.label.trim().is_empty() {
-            return Err(format!("state {} has an empty label", state.id));
-        }
-        if !states.insert(state.id.as_str()) {
-            return Err(format!("duplicate state id {}", state.id));
-        }
-    }
-    if !states.contains(workflow.initial.as_str()) {
-        return Err(format!(
-            "initial state {:?} is not defined",
-            workflow.initial
-        ));
-    }
-    let mut edges = BTreeSet::new();
-    let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for transition in &workflow.transitions {
-        let from = transition.from.as_str();
-        let to = transition.to.as_str();
-        if !states.contains(from) || !states.contains(to) {
-            return Err(format!(
-                "transition {from} -> {to} references an unknown state"
-            ));
-        }
-        if !edges.insert((from, to)) {
-            return Err(format!("duplicate transition {from} -> {to}"));
-        }
-        if transition.steps.iter().any(|step| step.trim().is_empty()) {
-            return Err(format!("transition {from} -> {to} has an empty step"));
-        }
-        graph.entry(from).or_default().push(to);
-    }
-    let mut reached = BTreeSet::new();
-    let mut pending = VecDeque::from([workflow.initial.as_str()]);
-    while let Some(state) = pending.pop_front() {
-        if reached.insert(state) {
-            if let Some(next) = graph.get(state) {
-                pending.extend(next.iter().copied());
-            }
-        }
-    }
-    let unreachable: Vec<_> = states.difference(&reached).copied().collect();
-    if !unreachable.is_empty() {
-        return Err(format!(
-            "states unreachable from {}: {}",
-            workflow.initial,
-            unreachable.join(", ")
-        ));
-    }
-    Ok(workflow)
+    workflow_id: String,
+    workflow_revision: String,
+    definition_sha256: String,
+    current: String,
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    if args.len() != 2 || !matches!(args[0].as_str(), "validate" | "show") {
-        return Err("usage: agent-ctl workflow <validate|show> <FILE>".into());
+    let action = args.first().map(String::as_str).unwrap_or("");
+    let expected_args = match action {
+        "validate" | "show" => 2,
+        "start" | "status" => 3,
+        "transition" => 4,
+        _ => {
+            return Err(
+                "usage: agent-ctl workflow <validate|show|start|status|transition> <DEFINITION> [INSTANCE] [TO]"
+                    .into(),
+            )
+        }
+    };
+    if args.len() != expected_args {
+        return Err(format!(
+            "usage: agent-ctl workflow {action} <DEFINITION>{}",
+            match action {
+                "start" | "status" => " <INSTANCE>",
+                "transition" => " <INSTANCE> <TO>",
+                _ => "",
+            }
+        ));
     }
+
     let path = Path::new(&args[1]);
     let text = fs::read_to_string(path)
         .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    let workflow = validate(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-    if args[0] == "validate" {
-        println!(
+    let workflow =
+        Workflow::validate(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    match action {
+        "validate" => println!(
             "Workflow {} revision {} is valid.",
             workflow.id, workflow.revision
-        );
-    } else {
-        println!("Workflow: {} (revision {})", workflow.id, workflow.revision);
-        println!("Initial: {}", workflow.initial);
-        println!("States:");
-        for state in &workflow.states {
-            println!("  {}: {} ({:?})", state.id, state.label, state.category);
+        ),
+        "show" => show(&workflow),
+        "start" => start(&workflow, &text, Path::new(&args[2]))?,
+        "status" => {
+            let instance = load_instance(&workflow, &text, Path::new(&args[2]))?;
+            println!(
+                "Workflow instance {} (revision {}): {}",
+                instance.workflow_id, instance.workflow_revision, instance.current
+            );
         }
-        println!("Transitions:");
-        for transition in &workflow.transitions {
-            println!("  {} -> {}", transition.from, transition.to);
-            for step in &transition.steps {
-                println!("    - {step}");
-            }
+        "transition" => {
+            transition(&workflow, &text, Path::new(&args[2]), &args[3])?;
         }
-        println!("Steps are instructions only; no conditions or transitions are enforced.");
+        _ => unreachable!("command checked above"),
     }
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const VALID: &str = r#"
-schema_version = 1
-id = "review"
-revision = "1"
-initial = "proposed"
-[[states]]
-id = "proposed"
-label = "Proposed"
-category = "pending"
-[[states]]
-id = "accepted"
-label = "Accepted"
-category = "done"
-[[transitions]]
-from = "proposed"
-to = "accepted"
-steps = ["Ask the user to review."]
-[[transitions]]
-from = "accepted"
-to = "proposed"
-"#;
-
-    #[test]
-    fn validates_cycles_and_steps_without_executing_them() {
-        let workflow = validate(VALID).unwrap();
-        assert_eq!(workflow.transitions.len(), 2);
-        assert_eq!(workflow.transitions[0].steps[0], "Ask the user to review.");
+fn show(workflow: &Workflow) {
+    println!("Workflow: {} (revision {})", workflow.id, workflow.revision);
+    println!("Initial: {}", workflow.initial);
+    println!("States:");
+    for state in &workflow.states {
+        println!("  {}: {} ({:?})", state.id, state.label, state.category);
     }
-
-    #[test]
-    fn rejects_bad_graphs_and_unsupported_rules() {
-        for (text, expected) in [
-            (
-                VALID.replace(
-                    "schema_version = 1",
-                    "schema_version = 2\nfuture_field = true",
-                ),
-                "unsupported workflow schema",
-            ),
-            (
-                VALID.replace("to = \"accepted\"", "to = \"missing\""),
-                "unknown state",
-            ),
-            (
-                VALID.replace("id = \"accepted\"", "id = \"proposed\""),
-                "duplicate state",
-            ),
-            (
-                VALID.replace("to = \"accepted\"", "to = \"proposed\""),
-                "unreachable",
-            ),
-            (VALID.replace("steps = [", "requires = ["), "unknown field"),
-        ] {
-            assert!(validate(&text).unwrap_err().contains(expected));
+    println!("Transitions:");
+    for transition in &workflow.transitions {
+        println!("  {} -> {}", transition.from, transition.to);
+        for step in &transition.steps {
+            println!("    - {step}");
         }
     }
+    println!("Steps are instructions only; conditions and approvals are not enforced.");
+}
+
+fn definition_sha256(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+fn start(workflow: &Workflow, definition: &str, path: &Path) -> Result<(), String> {
+    let instance = WorkflowInstance {
+        schema_version: 1,
+        workflow_id: workflow.id.clone(),
+        workflow_revision: workflow.revision.clone(),
+        definition_sha256: definition_sha256(definition),
+        current: workflow.initial.clone(),
+    };
+    let contents = toml::to_string(&instance)
+        .map_err(|error| format!("failed to encode instance: {error}"))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("failed to create instance {}: {error}", path.display()))?;
+    if let Err(error) = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let cleanup = fs::remove_file(path).err();
+        let detail = cleanup
+            .map(|cleanup| format!("{error}; failed to remove partial instance: {cleanup}"))
+            .unwrap_or_else(|| error.to_string());
+        return Err(format!(
+            "failed to write instance {}: {detail}",
+            path.display()
+        ));
+    }
+    println!(
+        "Started workflow {} (revision {}) at state {} in {}.",
+        workflow.id,
+        workflow.revision,
+        workflow.initial,
+        path.display()
+    );
+    Ok(())
+}
+
+fn load_instance(
+    workflow: &Workflow,
+    definition: &str,
+    path: &Path,
+) -> Result<WorkflowInstance, String> {
+    let contents = fs::read_to_string(path)
+        .map_err(|error| format!("failed to read instance {}: {error}", path.display()))?;
+    let instance: WorkflowInstance = toml::from_str(&contents)
+        .map_err(|error| format!("invalid workflow instance {}: {error}", path.display()))?;
+    if instance.schema_version != 1 {
+        return Err(format!(
+            "unsupported workflow instance schema version {}; expected 1",
+            instance.schema_version
+        ));
+    }
+    if instance.workflow_id != workflow.id || instance.workflow_revision != workflow.revision {
+        return Err(format!(
+            "workflow instance {} belongs to {} revision {}, not {} revision {}",
+            path.display(),
+            instance.workflow_id,
+            instance.workflow_revision,
+            workflow.id,
+            workflow.revision
+        ));
+    }
+    if instance.definition_sha256 != definition_sha256(definition) {
+        return Err(format!(
+            "workflow definition changed since instance {} was started; start a new instance or migrate it explicitly",
+            path.display()
+        ));
+    }
+    if !workflow
+        .states
+        .iter()
+        .any(|state| state.id == instance.current)
+    {
+        return Err(format!(
+            "workflow instance {} has unknown current state {:?}",
+            path.display(),
+            instance.current
+        ));
+    }
+    Ok(instance)
+}
+
+fn transition(
+    workflow: &Workflow,
+    definition: &str,
+    path: &Path,
+    target: &str,
+) -> Result<(), String> {
+    let mut instance = load_instance(workflow, definition, path)?;
+    workflow
+        .check_transition(&instance.current, target)
+        .map_err(|error| error.to_string())?;
+    let previous = instance.current.clone();
+    instance.current = target.to_string();
+    let contents = toml::to_string(&instance)
+        .map_err(|error| format!("failed to encode instance: {error}"))?;
+    write_instance_atomic(path, &contents)?;
+    println!(
+        "Transitioned workflow {}: {} -> {}.",
+        workflow.id, previous, instance.current
+    );
+    Ok(())
+}
+
+fn write_instance_atomic(target: &Path, contents: &str) -> Result<(), String> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("workflow-instance");
+    let (temp, mut file) = (0..100)
+        .find_map(|_| {
+            let nonce = INSTANCE_FILE_NONCE.fetch_add(1, Ordering::Relaxed);
+            let temp = parent.join(format!(".{file_name}.{}.{}.tmp", std::process::id(), nonce));
+            match OpenOptions::new().write(true).create_new(true).open(&temp) {
+                Ok(file) => Some(Ok((temp, file))),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(format!(
+                    "failed to create temporary instance file {}: {error}",
+                    temp.display()
+                ))),
+            }
+        })
+        .unwrap_or_else(
+            || Err("failed to allocate a unique temporary instance file".to_string()),
+        )?;
+
+    if let Err(error) = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let cleanup = fs::remove_file(&temp).err();
+        let detail = cleanup
+            .map(|cleanup| format!("{error}; failed to remove temporary file: {cleanup}"))
+            .unwrap_or_else(|| error.to_string());
+        return Err(format!("failed to write temporary instance file: {detail}"));
+    }
+
+    if let Some(perms) = fs::symlink_metadata(target)
+        .ok()
+        .filter(|metadata| !metadata.file_type().is_symlink())
+        .map(|metadata| metadata.permissions())
+    {
+        if let Err(error) = fs::set_permissions(&temp, perms) {
+            let cleanup = fs::remove_file(&temp).err();
+            let detail = cleanup
+                .map(|cleanup| format!("{error}; failed to remove temporary file: {cleanup}"))
+                .unwrap_or_else(|| error.to_string());
+            return Err(format!(
+                "failed to preserve instance permissions for {}: {detail}",
+                target.display()
+            ));
+        }
+    }
+
+    if let Err(error) = fs::rename(&temp, target) {
+        let cleanup = fs::remove_file(&temp).err();
+        let detail = cleanup
+            .map(|cleanup| format!("{error}; failed to remove temporary file: {cleanup}"))
+            .unwrap_or_else(|| error.to_string());
+        return Err(format!(
+            "failed to replace instance {}: {detail}",
+            target.display()
+        ));
+    }
+    Ok(())
 }
