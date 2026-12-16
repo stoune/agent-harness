@@ -8,6 +8,17 @@
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
+| [`T-WF-03`](./tasks/T-WF-03.md) | `P1` | `in_progress` (2026-12-16) | `T-WF-01` | **Define customizable card states and guards** — Allow custom card states and explicit transition conditions. |
+| [`T-WF-04`](./tasks/T-WF-04.md) | `P1` | `proposed` (2026-12-15) | `T-WF-03` | **Bind card state and project legacy status** — Keep one authoritative state in each managed card. |
+| [`T-WF-06`](./tasks/T-WF-06.md) | `P1` | `proposed` (2026-12-15) | `T-WF-02`, `T-WF-04` | **Plan and preview workflow migrations** — Preview a deterministic migration before any project write. |
+| [`T-WF-07`](./tasks/T-WF-07.md) | `P1` | `proposed` (2026-12-15) | `T-WF-05` | **Journal and recover migration writes** — Resume or reverse an interrupted batch of file replacements. |
+| [`T-WF-08`](./tasks/T-WF-08.md) | `P1` | `proposed` (2026-12-15) | `T-WF-06`, `T-WF-07` | **Apply confirmed workflow migrations** — Apply only the exact migration the user confirmed. |
+| [`T-WF-09`](./tasks/T-WF-09.md) | `P1` | `proposed` (2026-12-15) | `T-WF-08` | **Enforce managed task operations** — Enforce transitions behind compatible plan commands. |
+| [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `proposed` (2026-12-15) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Expose one versioned snapshot for list and board views. |
+| [`T-WF-11`](./tasks/T-WF-11.md) | `P1` | `proposed` (2026-12-15) | `T-WF-10` | **Serve a local read only board** — Browse tasks locally without an agent client. |
+| [`T-WF-12`](./tasks/T-WF-12.md) | `P1` | `proposed` (2026-12-15) | `T-WF-09`, `T-WF-11` | **Route board and canvas writes through the core** — Use one transition path for CLI, browser and optional canvas. |
+| [`T-WF-13`](./tasks/T-WF-13.md) | `P1` | `proposed` (2026-12-15) | `T-WF-12` | **Ship opt in workflow and board templates** — Offer independent workflow and board installation choices. |
+| [`T-WF-14`](./tasks/T-WF-14.md) | `P1` | `proposed` (2026-12-15) | `T-WF-13` | **Verify upgrades and mixed version rejection** — Gate release on upgrade safety and client independence. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
@@ -36,5 +47,7 @@
 | [`T-033`](./tasks/T-033.md) | `P1` | `done` (2026-12-27) | — | **Add Claude Code skills and stabilize tests** — Generate Claude Code skills and startup context, and remove environment-dependent test failures |
 | [`T-034`](./tasks/T-034.md) | `P1` | `done` (2026-12-28) | — | **Extend co-author policy to common agents** — Let each repository control the co-author trailers of Claude Code, Codex, Cursor, and Aider, not only Copilot. |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
+| [`T-WF-01`](./tasks/T-WF-01.md) | `P1` | `done` (2026-12-16) | `T-028` | **Extract typed graph operations** — Share typed workflow results across adapters. |
 | [`T-WF-02`](./tasks/T-WF-02.md) | `P1` | `done` (2026-12-16) | `T-WF-01` | **Resolve the repository workflow and lock** — Resolve one active graph from any worktree subdirectory. |
+| [`T-WF-05`](./tasks/T-WF-05.md) | `P1` | `done` (2026-12-16) | `T-028` | **Coordinate revision checked file writes** — Prevent lost updates between cooperating writers. |
 <!-- END GENERATED TASKS -->
