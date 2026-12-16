@@ -11,6 +11,13 @@ pub struct HarnessConfig {
     pub project: ProjectConfig,
     pub plans: BTreeMap<String, PlanEntryConfig>,
     pub guardrails: GuardrailsConfig,
+    pub workflow: Option<WorkflowConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowConfig {
+    pub process_definition: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

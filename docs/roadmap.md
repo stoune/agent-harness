@@ -36,4 +36,5 @@
 | [`T-033`](./tasks/T-033.md) | `P1` | `done` (2026-12-27) | — | **Add Claude Code skills and stabilize tests** — Generate Claude Code skills and startup context, and remove environment-dependent test failures |
 | [`T-034`](./tasks/T-034.md) | `P1` | `done` (2026-12-28) | — | **Extend co-author policy to common agents** — Let each repository control the co-author trailers of Claude Code, Codex, Cursor, and Aider, not only Copilot. |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
+| [`T-WF-02`](./tasks/T-WF-02.md) | `P1` | `done` (2026-12-16) | `T-WF-01` | **Resolve the repository workflow and lock** — Resolve one active graph from any worktree subdirectory. |
 <!-- END GENERATED TASKS -->
