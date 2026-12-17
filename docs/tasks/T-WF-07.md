@@ -2,9 +2,9 @@
 id: T-WF-07
 title: Journal and recover migration writes
 priority: P1
-status: proposed
+status: done
 depends_on: [T-WF-05]
-updated: 2026-12-15
+updated: 2026-12-17
 summary: Resume or reverse an interrupted batch of file replacements.
 ---
 
@@ -22,9 +22,15 @@ summary: Resume or reverse an interrupted batch of file replacements.
 
 ## Approach & Touched Modules
 
-- Add workflow/migration/journal.rs. Save worktree identity, intent and before/after bytes before writing. Gate normal writers until verification.
+- Add workflow/migration/journal.rs. Persist worktree identity, intent, and before/after bytes before writes. Gate normal writers until verification.
+- Use the shared Git-directory lock. Publish journal directories and active markers atomically. Preflight every target before recovery writes.
 
 ## Acceptance Checks
 
-- [ ] Inject failure at each replacement. Test resume and restore against exact hashes.
-- [ ] Stop on a third file version. Preserve external edits and report the affected path.
+- [x] Inject interruption after each replacement. Resume and restore exact bytes.
+- [x] Refuse third-version files before writing. Preserve manual edits and name the conflicting path.
+- [x] Block normal writers while a journal is pending. Recover when the marker is missing or invalid.
+
+## Verification Note
+
+- Windows E2E was attempted. It stops at the existing Profile A skill-mirror comparison before agent-ctl scenarios. The canonical and mirrored skill sources differ; this task does not change either source.

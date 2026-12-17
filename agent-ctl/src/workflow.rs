@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod card_graph;
 mod graph;
+pub mod migration;
 pub mod resolver;
 pub mod write;
 

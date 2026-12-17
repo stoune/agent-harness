@@ -9,7 +9,6 @@
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
 | [`T-WF-06`](./tasks/T-WF-06.md) | `P1` | `proposed` (2026-12-15) | `T-WF-02`, `T-WF-04` | **Plan and preview workflow migrations** — Preview a deterministic migration before any project write. |
-| [`T-WF-07`](./tasks/T-WF-07.md) | `P1` | `proposed` (2026-12-15) | `T-WF-05` | **Journal and recover migration writes** — Resume or reverse an interrupted batch of file replacements. |
 | [`T-WF-08`](./tasks/T-WF-08.md) | `P1` | `proposed` (2026-12-15) | `T-WF-06`, `T-WF-07` | **Apply confirmed workflow migrations** — Apply only the exact migration the user confirmed. |
 | [`T-WF-09`](./tasks/T-WF-09.md) | `P1` | `proposed` (2026-12-15) | `T-WF-08` | **Enforce managed task operations** — Enforce transitions behind compatible plan commands. |
 | [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `proposed` (2026-12-15) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Expose one versioned snapshot for list and board views. |
@@ -50,4 +49,5 @@
 | [`T-WF-03`](./tasks/T-WF-03.md) | `P1` | `done` (2026-12-16) | `T-WF-01` | **Define customizable card states and guards** — Allow custom card states and explicit transition conditions. |
 | [`T-WF-04`](./tasks/T-WF-04.md) | `P1` | `done` (2026-12-16) | `T-WF-03` | **Bind card state and project legacy status** — Keep one authoritative state in each managed card. |
 | [`T-WF-05`](./tasks/T-WF-05.md) | `P1` | `done` (2026-12-16) | `T-028` | **Coordinate revision checked file writes** — Prevent lost updates between cooperating writers. |
+| [`T-WF-07`](./tasks/T-WF-07.md) | `P1` | `done` (2026-12-17) | `T-WF-05` | **Journal and recover migration writes** — Resume or reverse an interrupted batch of file replacements. |
 <!-- END GENERATED TASKS -->

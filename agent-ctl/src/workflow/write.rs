@@ -113,6 +113,9 @@ pub enum WriteError {
         expected: Revision,
         actual: Revision,
     },
+    PendingMigration {
+        operation: String,
+    },
 }
 
 impl fmt::Display for WriteError {
@@ -191,6 +194,10 @@ impl fmt::Display for WriteError {
                     "workflow write read-back mismatch: expected {expected}, found {actual}"
                 )
             }
+            Self::PendingMigration { operation } => write!(
+                formatter,
+                "workflow write blocked by pending migration {operation}; recover it before writing"
+            ),
         }
     }
 }
@@ -208,7 +215,8 @@ impl Error for WriteError {
             Self::Repository(_)
             | Self::StaleRevision { .. }
             | Self::SymlinkTarget { .. }
-            | Self::ReadBackMismatch { .. } => None,
+            | Self::ReadBackMismatch { .. }
+            | Self::PendingMigration { .. } => None,
         }
     }
 }
@@ -216,6 +224,11 @@ impl Error for WriteError {
 #[derive(Clone, Debug)]
 pub struct WriteCoordinator {
     lock_path: PathBuf,
+    pub(super) common_dir: PathBuf,
+}
+
+pub(super) struct WriteGuard {
+    _lock_file: fs::File,
 }
 
 impl WriteCoordinator {
@@ -229,6 +242,7 @@ impl WriteCoordinator {
         })?;
         Ok(Self {
             lock_path: lock_dir.join("workflow-write.lock"),
+            common_dir,
         })
     }
 
@@ -242,6 +256,12 @@ impl WriteCoordinator {
         expected: ExpectedRevision,
         content: &[u8],
     ) -> Result<Revision, WriteError> {
+        let guard = self.acquire_lock()?;
+        self.ensure_no_pending_migration()?;
+        self.write_locked(&guard, path, expected, content)
+    }
+
+    pub(super) fn acquire_lock(&self) -> Result<WriteGuard, WriteError> {
         let lock_file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -256,12 +276,53 @@ impl WriteCoordinator {
             path: self.lock_path.clone(),
             source,
         })?;
-
-        self.write_locked(path, expected, content)
+        Ok(WriteGuard {
+            _lock_file: lock_file,
+        })
     }
 
-    fn write_locked(
+    fn ensure_no_pending_migration(&self) -> Result<(), WriteError> {
+        match super::migration::journal::pending_operations(&self.common_dir) {
+            Ok(pending) if !pending.is_empty() => {
+                return Err(WriteError::PendingMigration {
+                    operation: pending.join(", "),
+                })
+            }
+            Ok(_) => {}
+            Err(error) => {
+                return Err(WriteError::PendingMigration {
+                    operation: format!("unknown (cannot inspect journal: {error})"),
+                })
+            }
+        }
+        let marker = self.common_dir.join("agent-ctl").join("active-migration");
+        match fs::symlink_metadata(&marker) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                Err(WriteError::PendingMigration {
+                    operation: format!("unknown (invalid marker {})", marker.display()),
+                })
+            }
+            Ok(_) => {
+                let operation = fs::read_to_string(&marker).unwrap_or_else(|error| {
+                    format!("unknown (cannot read marker {}: {error})", marker.display())
+                });
+                Err(WriteError::PendingMigration {
+                    operation: operation.trim().to_string(),
+                })
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(source) => Err(WriteError::PendingMigration {
+                operation: format!(
+                    "unknown (cannot inspect marker {}: {source})",
+                    marker.display()
+                ),
+            }),
+        }
+    }
+
+    pub(super) fn write_locked(
         &self,
+        _guard: &WriteGuard,
         path: &Path,
         expected: ExpectedRevision,
         content: &[u8],
