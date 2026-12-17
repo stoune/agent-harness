@@ -2,9 +2,9 @@
 id: T-WF-04
 title: Bind card state and project legacy status
 priority: P1
-status: proposed
+status: done
 depends_on: [T-WF-03]
-updated: 2026-12-15
+updated: 2026-12-16
 summary: Keep one authoritative state in each managed card.
 ---
 
@@ -26,5 +26,5 @@ summary: Keep one authoritative state in each managed card.
 
 ## Acceptance Checks
 
-- [ ] Round-trip a card with comments and extra fields. Reject duplicate keys and inconsistent bindings.
-- [ ] Distinguish two active states with one status. Reject missing or ambiguous dependencies.
+- [x] Round-trip a card with comments and extra fields. Reject duplicate keys and inconsistent bindings.
+- [x] Distinguish two active states with one status. Reject missing or ambiguous dependencies.

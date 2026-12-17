@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod card_binding;
+
 const CLAIM_REF_ROOT: &str = "refs/agent-ctl/claims";
 const CLAIM_REF_V1: &str = "refs/agent-ctl/claims/v1/";
 const LEGACY_CLAIMS_FILE: &str = "agent-claims.json";
@@ -44,6 +46,7 @@ pub struct TaskCard {
     pub depends_on: Vec<String>,
     pub updated: String,
     pub summary: String,
+    pub workflow_binding: Option<card_binding::CardBinding>,
     pub path: PathBuf,
 }
 
@@ -151,12 +154,15 @@ pub fn is_dep_satisfied(dep_id: &str, by_id: &BTreeMap<String, TaskCard>) -> boo
 }
 
 #[derive(Debug, Default)]
-struct RawFrontmatter {
-    scalars: BTreeMap<String, String>,
-    lists: BTreeMap<String, Vec<String>>,
+pub(super) struct RawFrontmatter {
+    pub(super) scalars: BTreeMap<String, String>,
+    pub(super) lists: BTreeMap<String, Vec<String>>,
 }
 
-fn parse_frontmatter_text(raw_text: &str, source_label: &str) -> Result<RawFrontmatter, String> {
+pub(super) fn parse_frontmatter_text(
+    raw_text: &str,
+    source_label: &str,
+) -> Result<RawFrontmatter, String> {
     let normalized = raw_text.replace("\r\n", "\n");
     let text = normalized.strip_prefix('\u{feff}').unwrap_or(&normalized);
     if !text.starts_with("---\n") {
@@ -173,6 +179,7 @@ fn parse_frontmatter_text(raw_text: &str, source_label: &str) -> Result<RawFront
 
     let header = &rest[..end_idx];
     let mut fm = RawFrontmatter::default();
+    let mut seen_keys = BTreeSet::new();
     for raw_line in header.lines() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -184,7 +191,13 @@ fn parse_frontmatter_text(raw_text: &str, source_label: &str) -> Result<RawFront
             ));
         };
         let key = k_raw.trim().to_string();
-        let val = v_raw.trim();
+        if key.is_empty() {
+            return Err(format!("{source_label}: frontmatter key must not be empty"));
+        }
+        if !seen_keys.insert(key.clone()) {
+            return Err(format!("{source_label}: duplicate frontmatter key {key:?}"));
+        }
+        let val = strip_inline_comment(v_raw.trim()).trim_end();
         if val.starts_with('[') && val.ends_with(']') {
             let inner = val[1..val.len() - 1].trim();
             let items = if inner.is_empty() {
@@ -215,12 +228,43 @@ fn unquote(val: &str) -> &str {
     }
 }
 
+pub(super) fn strip_inline_comment(value: &str) -> &str {
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, character) in value.char_indices() {
+        if quote == Some('"') && escaped {
+            escaped = false;
+            continue;
+        }
+        if quote == Some('"') && character == '\\' {
+            escaped = true;
+            continue;
+        }
+        match (quote, character) {
+            (Some(current), character) if current == character => quote = None,
+            (None, '"' | '\'') => quote = Some(character),
+            (None, '#')
+                if index == 0
+                    || value[..index]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace) =>
+            {
+                return &value[..index];
+            }
+            _ => {}
+        }
+    }
+    value
+}
+
 fn build_card(
     fm: RawFrontmatter,
     md_file: &Path,
     expected_plan: &str,
     seen_ids: &mut BTreeMap<String, PathBuf>,
 ) -> Result<TaskCard, String> {
+    let workflow_binding = card_binding::parse_binding_fields(&fm, &md_file.display().to_string())?;
     let required = ["id", "title", "priority", "status", "updated", "summary"];
     let mut missing = Vec::new();
     for req in required {
@@ -305,6 +349,7 @@ fn build_card(
         depends_on,
         updated: fm.scalars["updated"].trim().to_string(),
         summary: fm.scalars["summary"].trim().to_string(),
+        workflow_binding,
         path: md_file.to_path_buf(),
     })
 }
@@ -352,7 +397,7 @@ pub fn load_tasks_from_disk(plans: &[ResolvedPlan]) -> Result<Vec<TaskCard>, Str
     Ok(sort_cards(cards))
 }
 
-fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> {
+pub fn load_archived_tasks(repo_root: &Path) -> Result<Vec<TaskCard>, String> {
     let archive_dir = repo_root.join("docs").join("archive").join("tasks");
     let entries = match fs::read_dir(&archive_dir) {
         Ok(entries) => entries,
@@ -395,7 +440,7 @@ fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> 
                 }
                 _ => {}
             }
-            return Ok(BTreeSet::new());
+            return Ok(Vec::new());
         }
         Err(error) => {
             return Err(format!(
@@ -405,7 +450,7 @@ fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> 
         }
     };
 
-    let mut ids = BTreeSet::new();
+    let mut cards = Vec::new();
     let mut seen_ids = BTreeMap::new();
     for entry in entries {
         let entry = entry.map_err(|error| {
@@ -446,10 +491,17 @@ fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> 
             .filter(|plan| !plan.is_empty())
             .unwrap_or_default();
         let card = build_card(fm, &path, &expected_plan, &mut seen_ids)?;
-        ids.insert(card.id);
+        cards.push(card);
     }
 
-    Ok(ids)
+    Ok(sort_cards(cards))
+}
+
+fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> {
+    Ok(load_archived_tasks(repo_root)?
+        .into_iter()
+        .map(|card| card.id)
+        .collect())
 }
 
 fn load_tasks_from_git_index(
@@ -1763,5 +1815,26 @@ summary: Bootstrap core pack\n\
         assert_eq!(card.id, "T-001");
         assert_eq!(card.plan, "roadmap");
         assert_eq!(card.depends_on, vec!["T-000", "T-BASE"]);
+    }
+
+    #[test]
+    fn parses_inline_comments_without_truncating_quoted_or_embedded_hashes() {
+        let md = "---\n\
+id: T-001\n\
+title: \"Build #1\" # title note\n\
+priority: P1\n\
+status: ready # legacy status\n\
+depends_on: [T-000] # dependency note\n\
+updated: 2026-11-28\n\
+summary: hash#tag\n\
+---\n";
+        let fm = parse_frontmatter_text(md, "T-001.md").expect("valid frontmatter");
+        let mut seen = BTreeMap::new();
+        let card = build_card(fm, Path::new("docs/tasks/T-001.md"), "roadmap", &mut seen)
+            .expect("valid card");
+        assert_eq!(card.title, "Build #1");
+        assert_eq!(card.status, "ready");
+        assert_eq!(card.depends_on, vec!["T-000"]);
+        assert_eq!(card.summary, "hash#tag");
     }
 }
