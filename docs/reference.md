@@ -67,6 +67,22 @@ flowchart LR
 
 See [Windows client compatibility](./client-compatibility.md) for verified surfaces, limitations, and acceptance checks.
 
+### Optional Process and Card Workflows
+
+The repository may select a process graph, a card lifecycle, both, or neither. Set each selection independently in `.github/harness.toml`:
+
+```toml
+[workflow]
+process_definition = "docs/workflows/lite.toml"
+
+[card_workflow]
+definition = "docs/workflows/cards-v1.toml"
+```
+
+The process graph uses `.github/workflow.lock` with schema version `1`. The card lifecycle uses `.github/card-workflow.lock` with schema version `2`. Each lock has `lock_version = 1`, `schema_version`, `workflow_id`, `revision`, and the SHA-256 hash of the exact definition bytes. A selected graph requires its matching lock. A partial pair is an error; an unselected graph remains optional. Each resolver validates only the fields in its own selection section, so an invalid sibling selection does not block the other graph. TOML syntax errors remain file-wide. Card workflow resolution does not require process workflow configuration. The lock files are generated or updated only by explicit workflow migration; do not hand-edit them.
+
+The current CLI does not yet expose repository workflow resolution or migration commands. This configuration contract is consumed by the workflow library and will be used by later CLI workflow slices.
+
 When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory, so Copier also generates `.agents/skills/`, which OpenCode finds from subdirectories. Skills that you add only to `.github/skills/` are found only when OpenCode starts at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context.
 
 The same file adds OpenCode permission rules for shell commands:

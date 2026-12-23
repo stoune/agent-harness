@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod card_graph;
+pub mod card_resolver;
 mod graph;
 pub mod migration;
 pub mod resolver;

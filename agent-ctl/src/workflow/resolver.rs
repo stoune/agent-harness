@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::config::HarnessConfig;
+use crate::config::parse_workflow_config;
 use crate::git;
 
 use super::graph::Workflow;
@@ -184,9 +184,8 @@ impl ResolvedWorkflow {
             .map_err(|source| ResolveError::Config(source.to_string()))?;
         let config_text = std::str::from_utf8(&config_bytes)
             .map_err(|source| ResolveError::Config(source.to_string()))?;
-        let config: HarnessConfig = toml::from_str(config_text)
-            .map_err(|source| ResolveError::Config(source.to_string()))?;
-        let Some(workflow_config) = config.workflow else {
+        let workflow_config = parse_workflow_config(config_text).map_err(ResolveError::Config)?;
+        let Some(workflow_config) = workflow_config else {
             return if lock_exists {
                 Err(ResolveError::PartialConfiguration(
                     "workflow lock exists but [workflow] is not configured",

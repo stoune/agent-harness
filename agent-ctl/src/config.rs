@@ -21,6 +21,37 @@ pub struct WorkflowConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardWorkflowConfig {
+    pub definition: String,
+}
+
+pub fn parse_workflow_config(raw: &str) -> Result<Option<WorkflowConfig>, String> {
+    parse_workflow_section(raw, "workflow")
+}
+
+pub fn parse_card_workflow_config(raw: &str) -> Result<Option<CardWorkflowConfig>, String> {
+    parse_workflow_section(raw, "card_workflow")
+}
+
+fn parse_workflow_section<T>(raw: &str, section: &str) -> Result<Option<T>, String>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let document: toml::Value =
+        toml::from_str(raw).map_err(|error| format!("invalid TOML configuration: {error}"))?;
+    document
+        .get(section)
+        .cloned()
+        .map(|value| {
+            value
+                .try_into()
+                .map_err(|error| format!("invalid [{section}] section: {error}"))
+        })
+        .transpose()
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
     pub name: Option<String>,
@@ -155,4 +186,23 @@ fn normalize_rel(rel: &str) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn harness_config_keeps_strict_process_workflow_validation() {
+        let config =
+            "[workflow]\nprocess_definition = \"docs/workflows/lite.toml\"\nunknown = true\n";
+        assert!(toml::from_str::<HarnessConfig>(config).is_err());
+    }
+
+    #[test]
+    fn harness_config_ignores_card_workflow_for_guardrail_loading() {
+        let config =
+            "[card_workflow]\ndefinition = \"docs/workflows/cards.toml\"\nunknown = true\n";
+        assert!(toml::from_str::<HarnessConfig>(config).is_ok());
+    }
 }

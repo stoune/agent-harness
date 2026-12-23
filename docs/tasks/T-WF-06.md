@@ -3,8 +3,8 @@ id: T-WF-06
 title: Plan and preview workflow migrations
 priority: P1
 status: proposed
-depends_on: [T-WF-02, T-WF-04]
-updated: 2026-12-15
+depends_on: [T-WF-02, T-WF-04, T-WF-15]
+updated: 2026-12-17
 summary: Preview a deterministic migration before any project write.
 ---
 
