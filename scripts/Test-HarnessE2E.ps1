@@ -388,17 +388,32 @@ try {
     Invoke-CheckedGit $ProfileADir @('branch', 'main')
     Invoke-CheckedGit $ProfileADir @('branch', 'feature/hook-test')
     Invoke-CheckedGit $ProfileADir @('branch', 'bug/hook-test')
+    Invoke-CheckedGit $ProfileADir @('branch', 'hotfix/hook-test')
     Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'main:refs/heads/main')
     Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'feature/hook-test:refs/heads/feature/hook-test')
     Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'bug/hook-test:refs/heads/bug/hook-test')
+    Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'hotfix/hook-test:refs/heads/hotfix/hook-test')
 
     Assert-BlockedPush $ProfileADir 'main:refs/heads/other' 'a disallowed destination ref'
     Assert-BlockedPush $ProfileADir 'feat/mobile-bootstrap:refs/heads/feature/disallowed-source' 'a disallowed source ref'
     Invoke-CheckedGit $ProfileADir @('update-ref', 'refs/agents/pre-push-test', 'HEAD')
     Assert-BlockedPush $ProfileADir 'refs/agents/pre-push-test:refs/heads/feature/agent-alias' 'an agent checkpoint ref'
     Assert-BlockedPush $ProfileADir ':refs/heads/main' 'a branch deletion'
-    Invoke-CheckedGit $ProfileADir @('tag', 'pre-push-test')
-    Assert-BlockedPush $ProfileADir 'refs/tags/pre-push-test:refs/tags/pre-push-test' 'a tag push'
+    Invoke-CheckedGit $ProfileADir @('tag', 'v0.6.0')
+    $previousTagApproval = [Environment]::GetEnvironmentVariable('AGENT_APPROVED_GIT_TAG_PUSH', 'Process')
+    try {
+        Remove-Item Env:AGENT_APPROVED_GIT_TAG_PUSH -ErrorAction SilentlyContinue
+        Assert-BlockedPush $ProfileADir 'refs/tags/v0.6.0:refs/tags/v0.6.0' 'a tag without explicit approval'
+        $env:AGENT_APPROVED_GIT_TAG_PUSH = 'refs/tags/v0.6.0'
+        Invoke-CheckedGit $ProfileADir @('push', 'push-test', 'refs/tags/v0.6.0:refs/tags/v0.6.0')
+        Assert-BlockedPush $ProfileADir ':refs/tags/v0.6.0' 'a tag deletion even with approval'
+        Invoke-CheckedGit $ProfileADir @('tag', 'pre-push-test')
+        Assert-BlockedPush $ProfileADir 'refs/tags/pre-push-test:refs/tags/pre-push-test' 'a mismatched tag approval'
+    }
+    finally {
+        if ($null -eq $previousTagApproval) { Remove-Item Env:AGENT_APPROVED_GIT_TAG_PUSH -ErrorAction SilentlyContinue }
+        else { $env:AGENT_APPROVED_GIT_TAG_PUSH = $previousTagApproval }
+    }
 
     # 3. Profile B: Rust + IaC + copier update 3-way merge verification.
     Write-Host '==> Testing Profile B: Rust + IaC + guardrails + copier update...'

@@ -427,17 +427,24 @@ git -C "$PROF_A" remote add push-test "$PUSH_REMOTE"
 git -C "$PROF_A" branch main
 git -C "$PROF_A" branch feature/hook-test
 git -C "$PROF_A" branch bug/hook-test
+git -C "$PROF_A" branch hotfix/hook-test
 git -C "$PROF_A" push push-test main:refs/heads/main
 git -C "$PROF_A" push push-test feature/hook-test:refs/heads/feature/hook-test
 git -C "$PROF_A" push push-test bug/hook-test:refs/heads/bug/hook-test
+git -C "$PROF_A" push push-test hotfix/hook-test:refs/heads/hotfix/hook-test
 
 assert_push_rejected "$PROF_A" "main:refs/heads/other" "a disallowed destination ref"
 assert_push_rejected "$PROF_A" "feat/mobile:refs/heads/feature/disallowed-source" "a disallowed source ref"
 git -C "$PROF_A" update-ref refs/agents/pre-push-test HEAD
 assert_push_rejected "$PROF_A" "refs/agents/pre-push-test:refs/heads/feature/agent-alias" "an agent checkpoint ref"
 assert_push_rejected "$PROF_A" ":refs/heads/main" "a branch deletion"
+git -C "$PROF_A" tag v0.6.0
+assert_push_rejected "$PROF_A" "refs/tags/v0.6.0:refs/tags/v0.6.0" "a tag without explicit approval"
+AGENT_APPROVED_GIT_TAG_PUSH=refs/tags/v0.6.0 git -C "$PROF_A" push push-test refs/tags/v0.6.0:refs/tags/v0.6.0
+AGENT_APPROVED_GIT_TAG_PUSH=refs/tags/v0.6.0 assert_push_rejected "$PROF_A" ":refs/tags/v0.6.0" "a tag deletion even with approval"
 git -C "$PROF_A" tag pre-push-test
 assert_push_rejected "$PROF_A" "refs/tags/pre-push-test:refs/tags/pre-push-test" "a tag push"
+AGENT_APPROVED_GIT_TAG_PUSH=refs/tags/v0.6.0 assert_push_rejected "$PROF_A" "refs/tags/pre-push-test:refs/tags/pre-push-test" "a mismatched tag approval"
 
 # 3. Profile B: Rust + IaC + pre-tool-use guardrails + copier update.
 echo "==> [POSIX] Testing Profile B: Rust + IaC + guardrails + copier update..."

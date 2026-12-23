@@ -29,5 +29,6 @@
 | [`T-025`](./tasks/T-025.md) | `P1` | `done` (2026-12-14) | — | **Implement decision journal and migration** — Implement decision journal and migration |
 | [`T-026`](./tasks/T-026.md) | `P1` | `done` (2026-12-14) | — | **Run template Tach checks through uv** — Run template Tach checks through uv |
 | [`T-027`](./tasks/T-027.md) | `P1` | `done` (2026-12-15) | — | **Validate declarative workflow definitions** — Validate declarative workflow definitions |
+| [`T-030`](./tasks/T-030.md) | `P1` | `done` (2026-12-23) | — | **Allow approved tag and hotfix pushes** — Allow exact-approved tags and hotfix branches through pre-push |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
 <!-- END GENERATED TASKS -->

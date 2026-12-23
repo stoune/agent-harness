@@ -155,7 +155,7 @@ agent-ctl plan sync [--check] [--from-index]
 - If there is a conflict, check `status` and the owner. Do not use `--force` automatically: it bypasses the ownership check rather than protecting files.
 - If the CLI reports corrupt or legacy claim storage, do not delete files or refs blindly. See [inspection and recovery](./claims-git-refs.md#inspection-and-recovery).
 - `.githooks/pre-commit` runs `plan sync --from-index` and `plan validate` automatically when task cards or the index are staged.
-- `.githooks/pre-push` allows only `main`, `feature/*`, and `bug/*` refs as both the local source and remote destination. It rejects tags, deletions, and refs such as `refs/agents/*`. This client-side check can be bypassed with `git push --no-verify` or by disabling hooks; use server-side rules for enforcement that clients cannot bypass.
+- `.githooks/pre-push` allows `main`, `feature/*`, `bug/*`, and `hotfix/*` branches. It allows a tag only when `AGENT_APPROVED_GIT_TAG_PUSH` exactly matches its full ref (for example, `refs/tags/v0.6.0`); set it only after the user approves that tag push. Deletions and refs such as `refs/agents/*` remain blocked. This client-side check can be bypassed with `git push --no-verify` or by disabling hooks; use server-side rules for enforcement that clients cannot bypass.
 
 #### Claim implementation
 
