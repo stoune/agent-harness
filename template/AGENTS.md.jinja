@@ -49,8 +49,9 @@
 - Explain unfamiliar terms and acronyms on first use. Add a short example when it helps.
 - Distinguish implemented behavior, verified facts, assumptions, and proposals.
 - Preserve exact commands, identifiers, errors, and important limitations.
-- Keep simple answers concise. Adapt depth to the reader and request.
-- Apply these rules to human-facing documents and session reports. Keep machine-facing instructions concise and precise.
+- Read only files relevant to the request; use scoped search and targeted checks to avoid loading unrelated context.
+- Keep routine updates and answers brief. Expand only where needed to support a decision, implementation, or verification.
+- Keep machine instructions short, specific, and non-duplicative. Put detailed procedures in the relevant skill or scoped instruction file.
 
 {% if workflow_mode == 'learn' %}## 2. Learning Workflow (`learn` Mode)
 
@@ -106,10 +107,10 @@ Active work is tracked in sharded task cards under `docs/tasks/<ID>.md` and inde
 ## 4. Fast Preflight Gates
 {% else %}## 3. Fast Preflight Gates
 {% endif %}
-Before finishing any code change, run the repository fast gates script:
+Run the smallest relevant check first, then the repository fast gates before finishing code changes:
 
 - Windows (PowerShell): `.\scripts\Invoke-FastGates.ps1`
-- Linux / macOS: `sh ./scripts/fast-gates.sh`
+- Linux / macOS / WSL: `sh ./scripts/fast-gates.sh`
 
 When a change transforms data or configuration, run an offline round-trip test when a bidirectional format exists.
 For a live or physical operation, record the baseline, change one value, verify the real read-back, and restore the baseline.

@@ -1,6 +1,6 @@
 ---
 name: task
-description: Adaptive lightweight entry point (/task) that triages requests by size, asks 2-3 plain-language questions for features, and creates a 1-Card Spec.
+description: Adaptive lightweight entry point (/task) that triages work, clarifies material ambiguity, and creates a concise 1-Card Spec for features.
 ---
 
 # Skill: Adaptive Task Workflow (`/task`)
@@ -12,12 +12,12 @@ Use this skill as the single entry point for new features, enhancements, and ref
 | Track | Condition | Action |
 |---|---|---|
 | **Micro** | `<= 2` files, clear behavior, no auth/schema risk | State a 3-line plan in chat (*Goal -> Files -> Check*), implement directly, and run fast gates. Create zero `docs/` files. |
-| **Feature (`1-Card Spec`)** | `> 2` files, UI work, or ambiguous edge cases | Ask up to 3 plain-language questions, create **one** `docs/tasks/<ID>.md` card, confirm, then implement. |
+| **Feature (`1-Card Spec`)** | `> 2` files, UI work, or ambiguous edge cases | Resolve material ambiguity, create **one** `docs/tasks/<ID>.md` card, then implement when requested. |
 | **High-Risk Escalation** | Auth/crypto, destructive data migration, or external API contract | Flag the risk in 2 lines and propose a focused RFC before coding. |
 
 ## 2. Feature Procedure (`1-Card Spec`)
 
-1. Ask **at most 2–3 closed questions** with recommended defaults (for example: empty/error state behavior, persistence scope, explicit exclusions).
+1. Ask up to 3 closed questions only when an unanswered choice would materially change behavior, scope, or risk. Offer a recommended default. If intent is clear, state reasonable assumptions and continue without an interview.
 {% if use_sharded_roadmap %}2. Create the card via `agent-ctl plan new "<Title>" --priority P1 --sync` and fill its 4 short blocks (`<= 35` lines{% if docs_language != 'en' %}, prose in `{{ docs_language }}`{% endif %}):
    - **Goal** (user-visible outcome in 1–3 sentences)
    - **Non-Goals** (what not to build)
@@ -25,4 +25,5 @@ Use this skill as the single entry point for new features, enhancements, and ref
    - **Acceptance Checks**
 {% else %}2. Post a compact 15-line Spec Card (*Goal, Non-Goals, Approach, Checks*) in chat for confirmation.
 {% endif %}{% if include_decision_log %}3. If a library, storage format, or protocol choice is made, use `agent-ctl decision add` to record it in `docs/decisions.md`. Use `proposed` until the user explicitly approves it. Use `accepted` only after approval. Use `rejected` for declined choices. Use `superseded` with `--superseded-by` for a replaced decision. Treat generated examples as proposals, not approved decisions.
-{% endif %}{{ 4 if include_decision_log else 3 }}. After implementation, run `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS){% if use_sharded_roadmap %}, set `status: done` in the card, and run `agent-ctl plan sync`{% endif %}.
+{% endif %}{{ 4 if include_decision_log else 3 }}. Implement when the user has requested implementation; do not add a second approval pause for an already accepted request. Otherwise, wait for approval of the proposed card before editing code.
+{{ 5 if include_decision_log else 4 }}. Run targeted checks, then `.\scripts\Invoke-FastGates.ps1` (Windows) or `sh ./scripts/fast-gates.sh` (Linux/macOS/WSL){% if use_sharded_roadmap %}; update the card status and run `agent-ctl plan sync`{% endif %}.
