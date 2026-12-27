@@ -1,0 +1,17 @@
+# Task claims write to .git, which the Codex sandbox keeps read-only.
+# Codex loads this file only after you trust the project .codex directory.
+prefix_rule(
+    pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]],
+    decision = "allow",
+    justification = "Task claims are local Git refs and need write access to .git",
+    match = [
+        "agent-ctl plan claim T-001 --note slice",
+        "agent-ctl plan release T-001",
+        "agent-ctl plan progress T-001 --check tests",
+    ],
+    not_match = [
+        "agent-ctl plan new Title",
+        "git commit -m message",
+        "git push origin main",
+    ],
+)

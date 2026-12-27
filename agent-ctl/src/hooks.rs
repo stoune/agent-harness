@@ -753,27 +753,17 @@ fn check_git_tokens(
                 .map(String::as_str)
                 .collect();
 
-            let mut create_idx = None;
-            for (k, &a) in pre_dash.iter().enumerate() {
-                if matches!(a, "-b" | "-B" | "-c" | "-C" | "--create" | "--force-create") {
-                    create_idx = Some(k);
-                    break;
+            if let Some(new_branch) = created_branch(&pre_dash) {
+                if is_protected_branch(new_branch, &config.guardrails.protected_branches) {
+                    return Some(format!(
+                        "Creating or force-resetting protected branch `{new_branch}` is forbidden by harness policy."
+                    ));
                 }
-            }
-
-            if let Some(k) = create_idx {
-                if let Some(&new_branch) = pre_dash.get(k + 1) {
-                    if is_protected_branch(new_branch, &config.guardrails.protected_branches) {
-                        return Some(format!(
-                            "Creating or force-resetting protected branch `{new_branch}` is forbidden by harness policy."
-                        ));
-                    }
-                }
-            } else {
+            } else if pre_dash.iter().any(|a| is_force_switch_flag(a)) {
                 for &r in pre_dash.iter().filter(|a| !a.starts_with('-')) {
                     if is_protected_branch(r, &config.guardrails.protected_branches) {
                         return Some(format!(
-                            "Switching directly onto protected branch `{r}` is forbidden by harness policy."
+                            "Force-switching onto protected branch `{r}` is forbidden by harness policy because it discards local changes. Use a plain `git switch {r}`."
                         ));
                     }
                 }
@@ -808,6 +798,36 @@ fn check_git_tokens(
         _ => {}
     }
     None
+}
+
+/// Returns the branch that `git switch` or `git checkout` would create or reset.
+fn created_branch<'a>(args: &[&'a str]) -> Option<&'a str> {
+    for (index, &arg) in args.iter().enumerate() {
+        if let Some(long) = arg.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            if matches!(name, "create" | "force-create" | "orphan") {
+                return value.or_else(|| args.get(index + 1).copied());
+            }
+        } else if let Some(short) = arg.strip_prefix('-') {
+            if let Some(position) = short.find(['b', 'B', 'c', 'C']) {
+                let attached = &short[position + 1..];
+                return if attached.is_empty() {
+                    args.get(index + 1).copied()
+                } else {
+                    Some(attached)
+                };
+            }
+        }
+    }
+    None
+}
+
+fn is_force_switch_flag(arg: &str) -> bool {
+    matches!(arg, "--force" | "--discard-changes")
+        || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('f'))
 }
 
 fn is_protected_branch(candidate: &str, protected: &[String]) -> bool {
@@ -1439,7 +1459,35 @@ mod tests {
             reason: "terraform destroy is blocked".to_string(),
         });
 
-        assert!(check_shell_command("git switch main", &cfg, false).is_some());
+        for allowed in [
+            "git switch main",
+            "git checkout main",
+            "git -C . switch master",
+            "git switch -q main",
+            "git switch -f feat/test",
+        ] {
+            assert!(
+                check_shell_command(allowed, &cfg, false).is_none(),
+                "{allowed}"
+            );
+        }
+        for denied in [
+            "git switch -f main",
+            "git switch --discard-changes main",
+            "git checkout --force master",
+            "git checkout -qf main",
+            "git switch -C main",
+            "git switch -Cmain",
+            "git switch --force-create=main feat/test",
+            "git switch --orphan main",
+            "git checkout -B main",
+            "git branch -D main",
+        ] {
+            assert!(
+                check_shell_command(denied, &cfg, false).is_some(),
+                "{denied}"
+            );
+        }
         assert!(check_shell_command("git switch -c feat/test main", &cfg, false).is_none());
         assert!(check_shell_command("git branch -D master", &cfg, false).is_some());
         assert!(check_shell_command("echo yes | terraform destroy", &cfg, false).is_some());

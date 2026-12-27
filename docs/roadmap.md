@@ -31,5 +31,7 @@
 | [`T-027`](./tasks/T-027.md) | `P1` | `done` (2026-12-15) | — | **Validate declarative workflow definitions** — Validate declarative workflow definitions |
 | [`T-030`](./tasks/T-030.md) | `P1` | `done` (2026-12-23) | — | **Allow approved tag and hotfix pushes** — Allow exact-approved tags and hotfix branches through pre-push |
 | [`T-031`](./tasks/T-031.md) | `P1` | `done` (2026-12-27) | — | **Add OpenCode permission guardrails** — Add native OpenCode permissions and subdirectory skill discovery |
+| [`T-032`](./tasks/T-032.md) | `P1` | `done` (2026-12-27) | — | **Allow plain switches to main and sandboxed claims** — Let agents work on main when asked and claim tasks from the Codex sandbox |
+| [`T-033`](./tasks/T-033.md) | `P1` | `done` (2026-12-27) | — | **Add Claude Code skills and stabilize tests** — Generate Claude Code skills and startup context, and remove environment-dependent test failures |
 | [`T-BOARD-001`](./tasks/T-BOARD-001.md) | `P1` | `done` (2026-12-08) | — | **Improve read-write project task board** — Improve the local task canvas with filtering and revision-aware status updates. |
 <!-- END GENERATED TASKS -->

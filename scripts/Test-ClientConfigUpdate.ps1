@@ -8,9 +8,11 @@ $environment = @{
     GIT_AUTHOR_EMAIL = 'harness-e2e@example.invalid'
     GIT_COMMITTER_NAME = 'Harness E2E'
     GIT_COMMITTER_EMAIL = 'harness-e2e@example.invalid'
-    GIT_CONFIG_COUNT = '1'
+    GIT_CONFIG_COUNT = '2'
     GIT_CONFIG_KEY_0 = 'core.longpaths'
     GIT_CONFIG_VALUE_0 = 'true'
+    GIT_CONFIG_KEY_1 = 'core.autocrlf'
+    GIT_CONFIG_VALUE_1 = 'false'
 }
 $previousEnvironment = @{}
 

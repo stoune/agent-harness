@@ -57,11 +57,11 @@ flowchart LR
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, блокування `destroy` і `apply -auto-approve` у `preToolUse`, ворота `terraform fmt`, `tflint`, `yamllint`, `trivy config`. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (цикли та шари), `verify-ts`, ворота `biome check`, `tsc --noEmit`, `depcruise`. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | Скіл `stitch-mockup-to-prd`, однофайловий HTML-стенд порівняння верстки (`onion-skin-template.html`) і `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills, інструкцій і дозволів команд OpenCode, `.codex/hooks.json` для хуків Codex та `.agents/skills/` для project skills у Codex і OpenCode. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md`, `.claude/settings.json` і `.claude/skills/` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills, інструкцій і дозволів команд OpenCode, `.codex/hooks.json` і `.codex/rules/agent-ctl.rules` для хуків Codex і дозволів на заявки та `.agents/skills/` для project skills у Codex і OpenCode. |
 | `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Для всіх мов створює `.github/instructions/documentation.instructions.md`. Правила — англійською, документація для людей — мовою `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні Git-ref claims у `refs/agent-ctl/claims/`. |
-| `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від прямого перемикання та примусових мутацій. |
+| `protected_branches` | `str` (`main, master`) | Основні гілки | Гілки, захищені у `preToolUse` від примусового перемикання, перестворення й видалення. Звичайне перемикання дозволене. |
 | `include_copilot_coauthor` | `bool` (`false`) | Немає | Записує `guardrails.include_copilot_coauthor` у `.github/harness.toml`; коли налаштування вимкнене, hook `commit-msg` видаляє точний trailer Copilot з нових комітів. |
 
 Перевірені середовища, обмеження та перевірки приймання описано в [сумісності клієнтів у Windows](./client-compatibility.uk.md).
@@ -78,6 +78,10 @@ flowchart LR
 Правила порівнюють текст команди й не є пісочницею: інші форми команд можуть їх обійти, а деякі безпечні команди можуть викликати запит. `opencode --auto` сам схвалює правила `ask`, але не `deny`. OpenCode не читає власні правила з `.github/harness.toml` і не запускає хуки `agent-ctl`. Правила мають формат `permission` для OpenCode 1 і перевірені на версії 1.19.5.
 
 Якщо `agent_targets` містить `codex`, `.codex/hooks.json` реєструє hooks `SessionStart` та `PreToolUse` для стартового контексту й підтримуваних команд оболонки. Скіли в `.agents/skills/` безпосередньо включають канонічні шаблони з `.github/skills/`, тому кожен скіл має одне джерело. Codex не підтримує інтерактивне рішення hook `ask`. Коли правило вимагає погодження, hook блокує команду й показує пояснення; інші клієнти зберігають власну поведінку запиту дозволу.
+
+`.codex/rules/agent-ctl.rules` дозволяє Codex виконувати `agent-ctl plan claim`, `release` і `progress` поза пісочницею без запиту: заявки зберігаються як Git refs, а пісочниця тримає `.git` доступним лише для читання. Коміти, push та інші команди й далі підпорядковані вашим налаштуванням дозволів Codex. Codex читає цей файл лише після того, як ви довірите проєкту, а формат правил експериментальний. Якщо `.git` доступний лише для читання, `plan claim`, `progress` і `release` називають саме цю причину, а не одночасну зміну.
+
+Якщо `agent_targets` містить `claude`, `.claude/settings.json` реєструє hooks `SessionStart` та `PreToolUse`, а Copier генерує `.claude/skills/` з тих самих шаблонів `.github/skills/`.
 
 ### Приклади пакетного виклику `copier` із термінала
 
@@ -242,7 +246,7 @@ agent-ctl lesson add --symptom <TEXT> --assumption <TEXT> --check <TEXT> --test 
 | Команда | Що робить |
 |---|---|
 | `hook session-start` | Подає агенту стислий контекст на старті: поточна гілка, `linked_worktree`, активні `[CLAIMED]` та готові задачі. |
-| `hook pre-tool-use` | Читає JSON виклику термінала зі `stdin` (працює `fail-closed` при пошкодженому `harness.toml`). Блокує: іменні вбивства процесів (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), мутації `git stash`, несанкціоновані `git push`/`fetch`, прямі дії над `protected_branches` та патерни з `deny_rules` (зокрема `terraform destroy` і `apply -auto-approve`). За `interactive_approval = true` перевірка Git remote натомість запитує погодження; див. нижче. |
+| `hook pre-tool-use` | Читає JSON виклику термінала зі `stdin` (працює `fail-closed` при пошкодженому `harness.toml`). Блокує: іменні вбивства процесів (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall`), мутації `git stash`, несанкціоновані `git push`/`fetch`, примусове перемикання на `protected_branches`, їх перестворення чи видалення (звичайний `git switch main` дозволено) та патерни з `deny_rules` (зокрема `terraform destroy` і `apply -auto-approve`). За `interactive_approval = true` перевірка Git remote натомість запитує погодження; див. нижче. |
 | `hook normalize-lf` | Атомарно конвертує `CRLF -> LF` у текстових файлах, не чіпаючи бінарники, симлінки та `.bat`/`.cmd` скрипти. |
 | `hook commit-msg` | Коли `guardrails.include_copilot_coauthor = false`, видаляє з нового повідомлення коміту лише точний trailer Copilot; при `true` не змінює повідомлення. Інші trailers та наявна історія комітів залишаються без змін. |
 | `privacy scan` | Локально й евристично перевіряє відстежувані та неігноровані файли робочого дерева або Git-об’єкти індексу з `--staged` на конкретні ризики витоку: заборонені `.env`-файли, підозрілі посилання на змінні середовища, локальні шляхи користувача, приватні IPv4-адреси, окремі шаблони тексту, схожого на дані Git-авторства, а в staged-режимі — Git-ідентичності. Про помилки сканування повідомляється явно. |

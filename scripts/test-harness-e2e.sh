@@ -67,6 +67,10 @@ assert pre_tool["hooks"][0]["command"] == "agent-ctl hook pre-tool-use --host co
 for path in sys.argv[1:]:
     assert not re.search(r"(?i)\b(model|provider)\b", Path(path).read_text(encoding="utf-8")), "template config leaked model/provider fields"
 PY
+  rules_file="$profile/.codex/rules/agent-ctl.rules"
+  grep -Fq 'pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]]' "$rules_file" \
+    || fail "$label Codex rules must allow only claim commands"
+  [ "$(grep -c 'prefix_rule(' "$rules_file")" = 1 ] || fail "$label Codex rules must contain one rule"
   diff -qr "$profile/.github/skills" "$profile/.agents/skills" >/dev/null 2>&1 \
     || fail "$label canonical and mirrored skill trees differ"
 }
@@ -302,6 +306,9 @@ grep -Fq 'Never change paths to bypass an approval or access restriction' "$PROF
 if grep -q 'Learning Workflow' "$PROF_A/AGENTS.md"; then fail "standard workflow contains tutor instructions"; fi
 grep -q '^@AGENTS.md$' "$PROF_A/CLAUDE.md" || fail "CLAUDE.md must import AGENTS.md"
 grep -q 'agent-ctl hook pre-tool-use' "$PROF_A/.claude/settings.json" || fail "Claude settings must invoke the native pre-tool-use guardrail"
+grep -q 'agent-ctl hook session-start --host claude' "$PROF_A/.claude/settings.json" || fail "Claude settings must inject startup context"
+diff -qr "$PROF_A/.github/skills" "$PROF_A/.claude/skills" >/dev/null 2>&1 || fail "Claude skill copies differ from the canonical skills"
+grep -Fq 'Let the pre-commit hook run the staged privacy scan' "$PROF_A/AGENTS.md" || fail "generated instructions must leave staged scans to the hook"
 grep -q '^trigger: always_on$' "$PROF_A/.agent/rules/harness.md" || fail "Antigravity rule must declare its always_on trigger"
 [ -f "$PROF_A/config/konsist/ArchitectureKonsistTest.kt" ] || fail "missing ArchitectureKonsistTest.kt"
 [ ! -e "$PROF_A/tach.toml" ] || fail "unexpected tach.toml in Kotlin repo"
@@ -490,7 +497,8 @@ grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_B/.github/i
 grep -Fq 'Structural Technical Prose (`en`)' "$PROF_B/.github/instructions/documentation.instructions.md" || fail "Profile B missing English structural guidance"
 [ -f "$PROF_B/.githooks/commit-msg" ] || fail "Profile B missing commit-msg hook"
 [ ! -e "$PROF_B/CLAUDE.md" ] || fail "unexpected CLAUDE.md for default agent target"
-[ ! -e "$PROF_B/.claude/settings.json" ] || fail "unexpected Claude settings for default agent target"
+[ ! -e "$PROF_B/.claude/settings.json" ] && [ ! -e "$PROF_B/.claude/skills" ] || fail "unexpected Claude settings or skills for default agent target"
+[ ! -e "$PROF_B/.codex" ] || fail "unexpected Codex hooks or rules for default agent target"
 [ ! -e "$PROF_B/.agent/rules/harness.md" ] || fail "unexpected Antigravity rule for default agent target"
 [ ! -e "$PROF_B/.opencode/opencode.json" ] || fail "unexpected OpenCode config for default agent target"
 [ -f "$PROF_B/.github/skills/task/SKILL.md" ] || fail "missing task/SKILL.md in default lite mode"
@@ -572,7 +580,8 @@ mkdir -p "$PROF_OPENCODE"
 [ -f "$PROF_OPENCODE/.opencode/opencode.json" ] || fail "OpenCode-only profile is missing OpenCode config"
 grep -Fq '"skills": ["./.github/skills"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose generated skills"
 grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose scoped instructions"
-[ ! -e "$PROF_OPENCODE/.codex/hooks.json" ] || fail "OpenCode-only profile unexpectedly generated Codex hooks"
+[ ! -e "$PROF_OPENCODE/.codex" ] || fail "OpenCode-only profile unexpectedly generated Codex hooks or rules"
+[ ! -e "$PROF_OPENCODE/.claude/settings.json" ] && [ ! -e "$PROF_OPENCODE/.claude/skills" ] || fail "OpenCode-only profile unexpectedly generated Claude settings or skills"
 assert_opencode_permissions "$PROF_OPENCODE" "OpenCode-only profile" false
 diff -qr "$PROF_OPENCODE/.github/skills" "$PROF_OPENCODE/.agents/skills" >/dev/null 2>&1 \
   || fail "OpenCode-only skill copies differ from canonical skills"

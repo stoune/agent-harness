@@ -148,6 +148,37 @@ pub fn run_git_with_stdin(
         .map_err(|e| format!("non-UTF8 output from git {}: {e}", args.join(" ")))
 }
 
+/// Explains why the shared Git directory cannot be written, or returns `None`
+/// when it is writable. Git reports a read-only directory and a lost
+/// compare-and-swap through the same command failure, so callers probe it.
+pub fn common_dir_write_error(repo_root: &Path) -> Option<String> {
+    let common_dir = git_common_dir(repo_root).ok()?;
+    let probe = common_dir.join(format!("agent-ctl-write-probe-{}", std::process::id()));
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(file) => {
+            drop(file);
+            let _ = fs::remove_file(&probe);
+            None
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            Some(format!(
+                "Git directory {} is read-only for this process: {error}. Claims are stored there. If an agent sandbox protects it, run this command outside the sandbox",
+                common_dir.display()
+            ))
+        }
+        Err(_) => None,
+    }
+}
+
 pub fn has_unstaged_changes(repo_root: &Path, rel_posix: &str) -> bool {
     run_git(repo_root, &["diff", "--name-only", "--", rel_posix])
         .map(|out| !out.trim().is_empty())

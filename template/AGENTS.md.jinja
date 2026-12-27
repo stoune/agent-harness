@@ -22,7 +22,7 @@
 | Permissions | Never change paths to bypass an approval or access restriction. |
 | Live operations | Never assume that the user is unavailable or approves a live, production, physical, publish, or destructive action. Ask explicitly. |
 | Unknown confirmation | Treat unanswered confirmation as `unknown`, not as approval or completion. |
-| Private data | Before commit or publish, run `agent-ctl privacy scan --staged`. Ask before replacing names, paths, emails, author metadata, secrets, or private addresses. |
+| Private data | The pre-commit hook scans staged files. Before you publish, run `agent-ctl privacy scan`. Ask before replacing names, paths, emails, author metadata, secrets, or private addresses. |
 {% if chat_language != 'inherit' %}| Chat language | Respond to the user in `{{ chat_language }}`; keep code, identifiers, CLI logs, and machine instructions in English. |
 {% endif %}{% if docs_language != 'en' %}| Documentation language | Write human-facing docs (`README.md`, `docs/**/*.md`) in `{{ docs_language }}` per `.github/instructions/documentation.instructions.md`; keep machine instructions in English. |
 {% endif %}{% if stack_iac %}| IaC safety | Never run `terraform destroy` or `terraform apply -auto-approve` from agent sessions. |
@@ -115,7 +115,8 @@ Run the smallest relevant check first, then the repository fast gates before fin
 When a change transforms data or configuration, run an offline round-trip test when a bidirectional format exists.
 For a live or physical operation, record the baseline, change one value, verify the real read-back, and restore the baseline.
 Never report optimistic state, an echo, or an unanswered wait as completed confirmation.
-Before commit or publish, run `agent-ctl privacy scan --staged`.
+Let the pre-commit hook run the staged privacy scan. If the hook is not installed, run `agent-ctl privacy scan --staged` before you commit.
+Before you publish, run `agent-ctl privacy scan`.
 If a privacy scan reports a false positive, run `agent-ctl privacy --help`. Ask the user to review the finding and its reason before adding an exception.
 When the work reveals a repeatable mistake, record it with `agent-ctl lesson add`.
 

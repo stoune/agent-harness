@@ -8,15 +8,17 @@ Evidence below was collected on 2026-12-09 and 2026-12-10. It applies only to th
 
 | Capability | Copilot CLI 1.0.122 | Codex CLI 0.174.0-alpha.17 | OpenCode 1.19.5 |
 | --- | --- | --- | --- |
-| Generated profile | `.github` skills, instructions and hooks | `.agents/skills` and `.codex/hooks.json` | `.opencode/opencode.json` with skills, instructions and command permissions, plus `.agents/skills` |
+| Generated profile | `.github` skills, instructions and hooks | `.agents/skills`, `.codex/hooks.json` and `.codex/rules/agent-ctl.rules` | `.opencode/opencode.json` with skills, instructions and command permissions, plus `.agents/skills` |
 | Client discovery | `instruction list` found `AGENTS.md` and the generated documentation instruction; `skill list` found the project `task` skill | Local app-server `skills/list` found the generated project `task` skill; instruction discovery not verified | `debug skill` found the generated `task` skill in an OpenCode-only profile; `debug config` resolved both configured paths |
 | Skill invocation and working session | Not verified | Not verified | Not verified |
 | File-scoped instructions | `applyTo` files are generated; actual scoping not verified | Equivalent automatic scoping not verified | Configured paths resolved; session loading and `applyTo` filtering not verified |
 | Agent tool guardrails | Hooks are listed in `/env`; enforcement is not independently verified | `PreToolUse` blocked a harmless fixture command. Other events and the allowed control command are not confirmed. `ask` becomes `deny` in adapter tests | `debug agent` blocked `deny` rules and matched the `ask` patterns; the interactive `ask` prompt is not verified. Native hooks not implemented |
 
-The installed Windows Codex app includes a CLI, although `codex` is not on the current Windows or default WSL PATH. On 2026-12-10, user screenshots showed CLI 0.174.0-alpha.17 running with `--no-daemon` and blocking `echo T020_BLOCK_ME` with the fixture's test rule. Codex displayed `T020_ALLOWED`, but the screenshots do not establish which tool produced it. The fixture used a locally built `agent-ctl` supplied on PATH. This verifies one `PreToolUse` denial, not `SessionStart` or all shell events. The Codex implementation and previous Windows/POSIX E2E results are recorded in [T-017](./tasks/T-017.md). Git hooks are separate from agent hooks and only run when configured.
+`codex execpolicy check` in Codex CLI 0.179.0 allowed `agent-ctl plan claim`, `release`, and `progress`, and matched no rule for `plan new`, `git commit`, or `git push`. A live sandboxed claim is not verified. The generated Claude Code `SessionStart` command and `.claude/skills/` copies are covered by adapter and E2E tests only.
 
-On 2026-12-10, user screenshots showed Copilot listing `sessionStart` and `preToolUse` from `.github/hooks/guardrails.json`. A test invocation was marked `failed` and the model displayed the blocked marker, but the tool failure details were not shown. The allowed marker was also displayed without a visible tool invocation. The user considers both tests passed; the screenshots alone do not independently establish execution or hook enforcement.
+Codex CLI 0.174.0-alpha.17 blocked one harmless fixture command through `PreToolUse`. This does not verify `SessionStart` or all shell events. The Codex implementation and previous Windows/POSIX E2E results are recorded in [T-017](./tasks/T-017.md). Git hooks are separate from agent hooks and only run when configured.
+
+Copilot CLI listed `sessionStart` and `preToolUse` from `.github/hooks/guardrails.json`. The available evidence does not independently establish hook enforcement.
 
 The OpenCode [instructions documentation](https://opencode.ai/docs/instructions/) describes configured instructions as initial session instructions. It does not specify `applyTo` filtering. Do not rely on per-file filtering without verification in the chosen client version.
 

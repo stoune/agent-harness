@@ -5,6 +5,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+# Copier compares paths with Git's resolved root, so leave a junction or symlink path first.
+$ResolvedRoot = & git -C $RepoRoot rev-parse --show-toplevel
+if ($LASTEXITCODE -ne 0) { throw "Not a Git worktree: $RepoRoot" }
+$RepoRoot = [System.IO.Path]::GetFullPath($ResolvedRoot)
 $AgentCtlReleaseDir = Join-Path $RepoRoot 'agent-ctl\target\release'
 $ExpectedAgentCtl = Join-Path $AgentCtlReleaseDir 'agent-ctl.exe'
 if (-not (Test-Path -LiteralPath $ExpectedAgentCtl -PathType Leaf)) {
@@ -102,6 +106,15 @@ function Assert-BlockedPush([string]$WorkDir, [string]$RefSpec, [string]$Scenari
     }
     Assert-True ($exitCode -ne 0) "pre-push hook allowed $Scenario"
     Assert-True (($output -join "`n").Contains('Blocked push to')) "pre-push hook did not explain the rejection for $Scenario"
+}
+
+# Isolate fixtures from the user's line-ending settings. Copier copies plain files with
+# checkout line endings but renders templates with LF.
+$GitEnvironment = @{ GIT_CONFIG_COUNT = '1'; GIT_CONFIG_KEY_0 = 'core.autocrlf'; GIT_CONFIG_VALUE_0 = 'false' }
+$PreviousGitEnvironment = @{}
+foreach ($name in $GitEnvironment.Keys) {
+    $PreviousGitEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    [Environment]::SetEnvironmentVariable($name, $GitEnvironment[$name], 'Process')
 }
 
 try {
@@ -215,6 +228,9 @@ try {
     Assert-True ((Get-Content -Raw (Join-Path $ProfileADir 'CLAUDE.md')).Trim() -eq '@AGENTS.md') 'CLAUDE.md must import AGENTS.md'
     $claudeSettings = Get-Content -Raw (Join-Path $ProfileADir '.claude\settings.json') | ConvertFrom-Json
     Assert-True ($claudeSettings.hooks.PreToolUse[0].hooks[0].command.Contains('agent-ctl hook pre-tool-use')) 'Claude settings must invoke the native pre-tool-use guardrail'
+    Assert-True ($claudeSettings.hooks.SessionStart[0].hooks[0].command.Contains('agent-ctl hook session-start --host claude')) 'Claude settings must inject startup context'
+    Assert-EquivalentFiles (Join-Path $ProfileADir '.github\skills') (Join-Path $ProfileADir '.claude\skills') 'Profile A Claude'
+    Assert-True ($standardAgents.Contains('Let the pre-commit hook run the staged privacy scan')) 'Generated instructions must leave staged scans to the hook'
     $antigravityRule = Get-Content -Raw (Join-Path $ProfileADir '.agent\rules\harness.md')
     Assert-True ($antigravityRule.Contains('trigger: always_on')) 'Antigravity rule must declare its always_on trigger'
     $openCodeConfig = Get-Content -Raw (Join-Path $ProfileADir '.opencode\opencode.json') | ConvertFrom-Json
@@ -262,6 +278,9 @@ try {
             Assert-True (-not [regex]::IsMatch($configText, '(?i)\b(model|provider)\b')) "$($codexProfile.Name) template config leaked model/provider fields"
         }
         Assert-EquivalentFiles (Join-Path $codexProfile.Root '.github\skills') (Join-Path $codexProfile.Root '.agents\skills') "$($codexProfile.Name)"
+        $codexRules = Get-Content -Raw -LiteralPath (Join-Path $codexProfile.Root '.codex\rules\agent-ctl.rules')
+        Assert-True ($codexRules.Contains('pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]]')) "$($codexProfile.Name) Codex rules must allow only claim commands"
+        Assert-True ([regex]::Matches($codexRules, 'prefix_rule\(').Count -eq 1) "$($codexProfile.Name) Codex rules must contain one rule"
     }
 
     # Exercise the rendered Codex contract through the locally built CLI.
@@ -540,7 +559,8 @@ try {
     Assert-True (Test-Path (Join-Path $ProfileBDir 'docs\tasks\T-002.md')) 'agent-ctl plan new did not create T-002.md'
     Assert-True ((Get-Content -Raw (Join-Path $ProfileBDir 'docs\roadmap.md')).Contains('[`T-002`](./tasks/T-002.md)')) 'agent-ctl plan new --sync did not update roadmap.md'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'CLAUDE.md'))) 'Profile B should not generate CLAUDE.md for the default target'
-    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.claude\settings.json'))) 'Profile B should not generate Claude settings for the default target'
+    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.claude\*'))) 'Profile B should not generate Claude settings or skills for the default target'
+    Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.codex'))) 'Profile B should not generate Codex hooks or rules for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.agent\rules\harness.md'))) 'Profile B should not generate Antigravity rules for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.opencode\opencode.json'))) 'Profile B should not generate OpenCode config for the default target'
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir 'config\konsist'))) 'Profile B should not contain Kotlin Konsist config'
@@ -562,7 +582,8 @@ try {
     $openCodeOnlyConfig = Get-Content -Raw (Join-Path $ProfileOpenCodeDir '.opencode\opencode.json') | ConvertFrom-Json
     Assert-True ($openCodeOnlyConfig.skills -contains './.github/skills') 'OpenCode-only config must expose generated skills'
     Assert-True ($openCodeOnlyConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode-only config must expose scoped instructions'
-    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.codex\hooks.json'))) 'OpenCode-only profile should not generate Codex hooks'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.codex'))) 'OpenCode-only profile should not generate Codex hooks or rules'
+    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.claude\*'))) 'OpenCode-only profile should not generate Claude settings or skills'
     Assert-OpenCodePermissions $openCodeOnlyConfig 'OpenCode-only' $false
     Assert-EquivalentFiles (Join-Path $ProfileOpenCodeDir '.github\skills') (Join-Path $ProfileOpenCodeDir '.agents\skills') 'OpenCode-only'
     $ProfileOpenCodeIacDir = Join-Path $TempRoot 'opencode-iac'
@@ -917,6 +938,9 @@ package = false
 
     Write-Host '==> All E2E checks (Profile A, Profile B, pre-commit, pre-push, guardrails, copier update) PASSED!'
 } finally {
+    foreach ($name in $GitEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $PreviousGitEnvironment[$name], 'Process')
+    }
     if (Test-Path $TempRoot) {
         Remove-Item -Recurse -Force $TempRoot
     }

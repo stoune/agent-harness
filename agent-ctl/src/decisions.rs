@@ -887,12 +887,12 @@ fn canonical_directory_key(path: &Path) -> Result<String, String> {
             path.display()
         )
     })?;
-    let mut key = canonical.to_string_lossy().replace('\\', "/");
-    #[cfg(windows)]
-    {
-        key.make_ascii_lowercase();
+    let key = canonical.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        Ok(key.to_ascii_lowercase())
+    } else {
+        Ok(key)
     }
-    Ok(key)
 }
 
 fn append_adr_scope(

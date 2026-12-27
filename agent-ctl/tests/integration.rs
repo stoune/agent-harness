@@ -24,6 +24,9 @@ impl TempRepo {
             ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");
+        // agent-ctl reports resolved paths, so a checkout opened through a junction or
+        // symlink must use the same form in assertions.
+        let dir = agent_ctl::git::clean_path(&dir);
         run_git(&dir, &["init", "-b", "feat/test"]);
         run_git(&dir, &["config", "user.name", "Test Runner"]);
         run_git(&dir, &["config", "user.email", "test@example.invalid"]);
@@ -989,6 +992,44 @@ fn concurrent_claims_from_linked_worktrees_use_git_compare_and_swap() {
             linked_path.to_str().unwrap(),
         ],
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_git_directory_is_reported_separately_from_claim_conflicts() {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn set_directory_modes(dir: &Path, mode: u32) {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                set_directory_modes(&path, mode);
+            }
+        }
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    let repo = TempRepo::new("claim-read-only");
+    let git_dir = repo.path.join(".git");
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-HELD", "--force"], None);
+    assert_eq!(code, 0, "stderr: {stderr}");
+
+    set_directory_modes(&git_dir, 0o555);
+    if fs::write(git_dir.join("probe"), "").is_ok() {
+        // Root ignores directory modes, so this environment cannot model the sandbox.
+        set_directory_modes(&git_dir, 0o755);
+        return;
+    }
+    let claim = run_ctl(&repo.path, &["plan", "claim", "T-NEW", "--force"], None);
+    let release = run_ctl(&repo.path, &["plan", "release", "T-HELD"], None);
+    set_directory_modes(&git_dir, 0o755);
+
+    for (code, _, stderr) in [claim, release] {
+        assert_eq!(code, 1, "stderr: {stderr}");
+        assert!(stderr.contains("is read-only for this process"), "{stderr}");
+        assert!(!stderr.contains("changed concurrently"), "{stderr}");
+    }
 }
 
 #[test]

@@ -100,7 +100,7 @@ use_sharded_roadmap:
 
 protected_branches:
   type: str
-  help: Comma-separated Git branches protected against direct switches and force mutations.
+  help: Comma-separated Git branches protected against forced switches and force mutations.
   default: "main, master"
 
 include_copilot_coauthor:

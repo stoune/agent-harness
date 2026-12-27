@@ -356,7 +356,11 @@ fn load_archived_task_ids(repo_root: &Path) -> Result<BTreeSet<String>, String> 
     let archive_dir = repo_root.join("docs").join("archive").join("tasks");
     let entries = match fs::read_dir(&archive_dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        // Unix reports a file in the parent path as `NotADirectory`, Windows as `NotFound`.
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                || (error.kind() == std::io::ErrorKind::NotADirectory && !archive_dir.exists()) =>
+        {
             let archive_parent = archive_dir
                 .parent()
                 .expect("archive directory has a parent");
@@ -895,7 +899,8 @@ fn save_claim_record(
     if bytes.len() > 64 * 1024 {
         return Err("claim exceeds the 64 KiB size limit".to_string());
     }
-    let oid = git::run_git_with_stdin(repo_root, &["hash-object", "-w", "--stdin"], &bytes)?;
+    let oid = git::run_git_with_stdin(repo_root, &["hash-object", "-w", "--stdin"], &bytes)
+        .map_err(|error| git::common_dir_write_error(repo_root).unwrap_or(error))?;
     let oid = oid.trim();
     if oid.is_empty() {
         return Err("git hash-object returned an empty object ID for a claim".to_string());
@@ -905,8 +910,13 @@ fn save_claim_record(
         Some(old_oid) => format!("update {reference} {oid} {old_oid}\n"),
         None => format!("create {reference} {oid}\n"),
     };
-    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], update.as_bytes())
-        .map_err(|error| format!("claim changed concurrently or Git update failed: {error}"))?;
+    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], update.as_bytes()).map_err(
+        |error| {
+            git::common_dir_write_error(repo_root).unwrap_or_else(|| {
+                format!("claim changed concurrently or Git update failed: {error}")
+            })
+        },
+    )?;
     ensure_legacy_claims_absent(repo_root).map_err(|error| {
         format!("claim ref was updated, but legacy state appeared concurrently: {error}")
     })
@@ -915,8 +925,13 @@ fn save_claim_record(
 fn delete_claim_ref(repo_root: &Path, reference: &str, expected_oid: &str) -> Result<(), String> {
     ensure_legacy_claims_absent(repo_root)?;
     let delete = format!("delete {reference} {expected_oid}\n");
-    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], delete.as_bytes())
-        .map_err(|error| format!("claim changed concurrently or Git delete failed: {error}"))?;
+    git::run_git_with_stdin(repo_root, &["update-ref", "--stdin"], delete.as_bytes()).map_err(
+        |error| {
+            git::common_dir_write_error(repo_root).unwrap_or_else(|| {
+                format!("claim changed concurrently or Git delete failed: {error}")
+            })
+        },
+    )?;
     ensure_legacy_claims_absent(repo_root).map_err(|error| {
         format!("claim ref was deleted, but legacy state appeared concurrently: {error}")
     })
