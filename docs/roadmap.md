@@ -8,6 +8,7 @@
 | ID | Priority | Status | Depends On | Summary |
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
+| [`T-031`](./tasks/T-031.md) | `P1` | `in_progress` (2026-12-27) | — | **Add OpenCode permission guardrails** — Add native OpenCode permissions and subdirectory skill discovery |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
