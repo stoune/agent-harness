@@ -57,7 +57,7 @@ flowchart LR
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, `preToolUse` blocks for `destroy` and `apply -auto-approve`, plus `terraform fmt`, `tflint`, `yamllint`, `trivy config` gates. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (cycles & layers), `verify-ts`, `biome check`, `tsc --noEmit`, `depcruise` gates. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | `stitch-mockup-to-prd` skill, zero-dependency HTML comparison bench (`onion-skin-template.html`), and `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, `.opencode/opencode.json` for OpenCode skills and instructions, and `.codex/hooks.json` plus `.agents/skills/` for Codex hooks and project skills. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode`, or `all` | Shared `AGENTS.md`; adds `CLAUDE.md` + `.claude/settings.json` for `claude`, `.agent/rules/harness.md` for `antigravity`, `.opencode/opencode.json` for OpenCode skills, instructions, and command permissions, `.codex/hooks.json` for Codex hooks, and `.agents/skills/` for project skills in Codex and OpenCode. |
 | `docs_language` | `str` (`en`) | Localized `README.md` / `docs/` | Generates `.github/instructions/documentation.instructions.md` for all languages. Rules are in English; human docs use `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Optional | Interactive agent chat language (`inherit`, `en`, `uk`, etc.). |
 | `use_sharded_roadmap` | `bool` (`true`, required by `learn`) | Enabled except in `learn` mode, where it is required | Bounded `docs/roadmap.md` (`<= 25 KB`) + sharded `docs/tasks/<ID>.md` + shared Git-ref claims under `refs/agent-ctl/claims/`. |
@@ -66,7 +66,16 @@ flowchart LR
 
 See [Windows client compatibility](./client-compatibility.md) for verified surfaces, limitations, and acceptance checks.
 
-When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory; start it at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context. This does not add OpenCode hook or permission parity.
+When `agent_targets` includes `opencode`, the generated `.opencode/opencode.json` adds the existing `.github/skills` directory and `.github/instructions/*.instructions.md` files to OpenCode discovery. OpenCode resolves configured skill paths from its active working directory, so Copier also generates `.agents/skills/`, which OpenCode finds from subdirectories. Skills that you add only to `.github/skills/` are found only when OpenCode starts at the repository root. Configured instruction files load in every session; OpenCode does not apply their `applyTo` metadata for per-file scoping, so instructions for all generated stacks remain in context.
+
+The same file adds OpenCode permission rules for shell commands:
+
+| Effect | Commands |
+|---|---|
+| `ask` | `git push`, `git fetch`, `git reset --hard`, `gh pr create`, `gh release create`, `copier update` |
+| `deny` | `taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`; with `stack_iac`, also `terraform destroy` and `tofu destroy` |
+
+These rules match command text and are not a sandbox: other command forms can bypass them, and some harmless commands can trigger a prompt. `opencode --auto` approves `ask` rules but not `deny` rules. OpenCode does not read custom rules from `.github/harness.toml` and does not run `agent-ctl` hooks. The rules use the OpenCode 1 `permission` format and were checked with version 1.19.5.
 
 When `agent_targets` includes `codex`, `.codex/hooks.json` registers `SessionStart` and `PreToolUse` hooks for startup context and supported shell commands. Skills in `.agents/skills/` include canonical templates from `.github/skills/`, so each skill has one source. Codex `PreToolUse` hooks do not support `ask` decisions. When a rule needs approval, its hook denies the command and prints guidance; other hosts retain their native approval behavior.
 

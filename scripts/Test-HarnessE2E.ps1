@@ -45,6 +45,22 @@ function Invoke-AgentCtlJson([string]$WorkDir, [string[]]$Arguments, [AllowNull(
     }
 }
 
+function Assert-OpenCodePermissions($Config, [string]$Scenario, [bool]$Iac) {
+    $rules = $Config.permission.bash
+    foreach ($pattern in @('*git push*', '*git -* push*', '*git fetch*', '*git reset*--hard*', '*gh pr create*', '*gh release create*', '*copier update*')) {
+        Assert-True ($rules.$pattern -ceq 'ask') "$Scenario OpenCode config must ask for $pattern"
+    }
+    foreach ($pattern in @('*taskkill*/IM*', '*Stop-Process*-Name*', 'pkill*', 'killall*')) {
+        Assert-True ($rules.$pattern -ceq 'deny') "$Scenario OpenCode config must deny $pattern"
+    }
+    foreach ($pattern in @('*terraform destroy*', '*tofu destroy*')) {
+        $present = $null -ne $rules.PSObject.Properties[$pattern]
+        Assert-True ($present -eq $Iac) "$Scenario OpenCode config has the wrong IaC rule state for $pattern"
+        if ($Iac) { Assert-True ($rules.$pattern -ceq 'deny') "$Scenario OpenCode config must deny $pattern" }
+    }
+    Assert-True ($null -eq $rules.PSObject.Properties['*']) "$Scenario OpenCode config must not override the user's default shell permission"
+}
+
 function Assert-CodexDenied($Output, [string]$Scenario) {
     Assert-True ($Output.hookSpecificOutput.hookEventName -ceq 'PreToolUse') "$Scenario used the wrong Codex event envelope"
     Assert-True ($Output.hookSpecificOutput.permissionDecision -ceq 'deny') "$Scenario was not denied by the Codex hook"
@@ -204,6 +220,7 @@ try {
     $openCodeConfig = Get-Content -Raw (Join-Path $ProfileADir '.opencode\opencode.json') | ConvertFrom-Json
     Assert-True ($openCodeConfig.skills -contains './.github/skills') 'OpenCode config must expose generated skills'
     Assert-True ($openCodeConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode config must expose scoped instructions'
+    Assert-OpenCodePermissions $openCodeConfig 'Profile A' $false
 
 
     # Generate a dedicated Codex-only fixture alongside the all-target profile.
@@ -546,7 +563,13 @@ try {
     Assert-True ($openCodeOnlyConfig.skills -contains './.github/skills') 'OpenCode-only config must expose generated skills'
     Assert-True ($openCodeOnlyConfig.instructions -contains '.github/instructions/*.instructions.md') 'OpenCode-only config must expose scoped instructions'
     Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.codex\hooks.json'))) 'OpenCode-only profile should not generate Codex hooks'
-    Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.agents\skills'))) 'OpenCode-only profile should not generate Codex skills'
+    Assert-OpenCodePermissions $openCodeOnlyConfig 'OpenCode-only' $false
+    Assert-EquivalentFiles (Join-Path $ProfileOpenCodeDir '.github\skills') (Join-Path $ProfileOpenCodeDir '.agents\skills') 'OpenCode-only'
+    $ProfileOpenCodeIacDir = Join-Path $TempRoot 'opencode-iac'
+    & copier copy --trust --defaults -d project_name=opencode-iac -d agent_targets=opencode -d stack_iac=true $TemplateRepo $ProfileOpenCodeIacDir
+    if ($LASTEXITCODE -ne 0) { throw 'copier copy failed for OpenCode IaC profile' }
+    $openCodeIacConfig = Get-Content -Raw (Join-Path $ProfileOpenCodeIacDir '.opencode\opencode.json') | ConvertFrom-Json
+    Assert-OpenCodePermissions $openCodeIacConfig 'OpenCode IaC' $true
     Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir 'CLAUDE.md'))) 'OpenCode-only profile should not generate CLAUDE.md'
     Assert-True (-not (Test-Path (Join-Path $ProfileOpenCodeDir '.agent\rules\harness.md'))) 'OpenCode-only profile should not generate Antigravity rules'
 

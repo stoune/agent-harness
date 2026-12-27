@@ -8,11 +8,11 @@ Evidence below was collected on 2026-12-09 and 2026-12-10. It applies only to th
 
 | Capability | Copilot CLI 1.0.122 | Codex CLI 0.174.0-alpha.17 | OpenCode 1.19.5 |
 | --- | --- | --- | --- |
-| Generated profile | `.github` skills, instructions and hooks | `.agents/skills` and `.codex/hooks.json` | `.opencode/opencode.json` referencing `.github` skills and instructions |
+| Generated profile | `.github` skills, instructions and hooks | `.agents/skills` and `.codex/hooks.json` | `.opencode/opencode.json` with skills, instructions and command permissions, plus `.agents/skills` |
 | Client discovery | `instruction list` found `AGENTS.md` and the generated documentation instruction; `skill list` found the project `task` skill | Local app-server `skills/list` found the generated project `task` skill; instruction discovery not verified | `debug skill` found the generated `task` skill in an OpenCode-only profile; `debug config` resolved both configured paths |
 | Skill invocation and working session | Not verified | Not verified | Not verified |
 | File-scoped instructions | `applyTo` files are generated; actual scoping not verified | Equivalent automatic scoping not verified | Configured paths resolved; session loading and `applyTo` filtering not verified |
-| Agent tool guardrails | User accepts both command tests as passed; screenshots show hooks in `/env` but do not independently establish the denial reason or control execution | User screenshots show `PreToolUse` blocking a harmless fixture command in Codex CLI. Other events and the allowed control command are not confirmed. `ask` becomes `deny` in adapter tests | Native hooks or permission parity not implemented |
+| Agent tool guardrails | Hooks are listed in `/env`; enforcement is not independently verified | `PreToolUse` blocked a harmless fixture command. Other events and the allowed control command are not confirmed. `ask` becomes `deny` in adapter tests | `debug agent` blocked `deny` rules and matched the `ask` patterns; the interactive `ask` prompt is not verified. Native hooks not implemented |
 
 The installed Windows Codex app includes a CLI, although `codex` is not on the current Windows or default WSL PATH. On 2026-12-10, user screenshots showed CLI 0.174.0-alpha.17 running with `--no-daemon` and blocking `echo T020_BLOCK_ME` with the fixture's test rule. Codex displayed `T020_ALLOWED`, but the screenshots do not establish which tool produced it. The fixture used a locally built `agent-ctl` supplied on PATH. This verifies one `PreToolUse` denial, not `SessionStart` or all shell events. The Codex implementation and previous Windows/POSIX E2E results are recorded in [T-017](./tasks/T-017.md). Git hooks are separate from agent hooks and only run when configured.
 

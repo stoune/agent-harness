@@ -1,5 +1,30 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+      "*git push*": "ask",
+      "*git -* push*": "ask",
+      "*git fetch*": "ask",
+      "*git -* fetch*": "ask",
+      "*git reset*--hard*": "ask",
+      "*git -* reset*--hard*": "ask",
+      "*gh pr create*": "ask",
+      "*gh release create*": "ask",
+      "*copier update*": "ask",
+      "*taskkill*/IM*": "deny",
+      "*Stop-Process*-Name*": "deny",
+      "pkill*": "deny",
+      "sudo pkill*": "deny",
+      "*sh -c*pkill*": "deny",
+      "killall*": "deny",
+      "sudo killall*": "deny",
+      "*sh -c*killall*": "deny"{% if stack_iac %},
+      "*terraform destroy*": "deny",
+      "*terraform -* destroy*": "deny",
+      "*tofu destroy*": "deny",
+      "*tofu -* destroy*": "deny"{% endif %}
+    }
+  },
   "skills": ["./.github/skills"],
   "instructions": [".github/instructions/*.instructions.md"]
 }

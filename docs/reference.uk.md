@@ -57,7 +57,7 @@ flowchart LR
 | `stack_iac` | `bool` (`false`) | `*.tf`, `terragrunt.hcl`, `ansible.cfg` | `iac.instructions.md`, `verify-iac`, блокування `destroy` і `apply -auto-approve` у `preToolUse`, ворота `terraform fmt`, `tflint`, `yamllint`, `trivy config`. |
 | `stack_ts` | `bool` (`false`) | `package.json`, `tsconfig.json` | `typescript.instructions.md`, `.dependency-cruiser.cjs` (цикли та шари), `verify-ts`, ворота `biome check`, `tsc --noEmit`, `depcruise`. |
 | `has_ui` | `bool` (`false`) | Compose, Web UI, Desktop UI | Скіл `stitch-mockup-to-prd`, однофайловий HTML-стенд порівняння верстки (`onion-skin-template.html`) і `New-UiAcceptanceBench.ps1` / `new-ui-acceptance-bench.sh`. |
-| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills та інструкцій OpenCode і `.codex/hooks.json` разом із `.agents/skills/` для хуків та project skills Codex. |
+| `agent_targets` | `str` (`github`) | `github`, `claude`, `codex`, `antigravity`, `opencode` або `all` | Спільний `AGENTS.md`; додає `CLAUDE.md` + `.claude/settings.json` для `claude`, `.agent/rules/harness.md` для `antigravity`, `.opencode/opencode.json` для skills, інструкцій і дозволів команд OpenCode, `.codex/hooks.json` для хуків Codex та `.agents/skills/` для project skills у Codex і OpenCode. |
 | `docs_language` | `str` (`en`) | Локалізовані `README.md` / `docs/` | Для всіх мов створює `.github/instructions/documentation.instructions.md`. Правила — англійською, документація для людей — мовою `docs_language`. |
 | `chat_language` | `str` (`inherit`) | Опційно | Мова відповідей агента в чаті (`inherit`, `uk`, `en` тощо). |
 | `use_sharded_roadmap` | `bool` (`true`, обов'язковий у режимі `learn`) | Увімкнено, крім режиму `learn`, де він обов'язковий | Індекс `docs/roadmap.md` (`<= 25 КБ`) + картки `docs/tasks/<ID>.md` + спільні Git-ref claims у `refs/agent-ctl/claims/`. |
@@ -66,7 +66,16 @@ flowchart LR
 
 Перевірені середовища, обмеження та перевірки приймання описано в [сумісності клієнтів у Windows](./client-compatibility.uk.md).
 
-Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode; запускайте його з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті. Це не додає сумісності hooks або permissions OpenCode.
+Якщо `agent_targets` містить `opencode`, `.opencode/opencode.json` додає наявні `.github/skills` та `.github/instructions/*.instructions.md` до discovery OpenCode. Шлях до skills обчислюється від активної робочої директорії OpenCode, тому Copier також генерує `.agents/skills/`: їх OpenCode знаходить і з підкаталогів. Skills, які ви додали лише в `.github/skills/`, доступні тільки після запуску з кореня репозиторію. Налаштовані файли інструкцій завантажуються в кожній сесії; OpenCode не застосовує їхні метадані `applyTo` для вибору за файлами, тому інструкції всіх згенерованих стеків залишаються в контексті.
+
+Той самий файл додає правила дозволів OpenCode для команд оболонки:
+
+| Дія | Команди |
+|---|---|
+| `ask` (запит) | `git push`, `git fetch`, `git reset --hard`, `gh pr create`, `gh release create`, `copier update` |
+| `deny` (заборона) | `taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`; зі `stack_iac` також `terraform destroy` і `tofu destroy` |
+
+Правила порівнюють текст команди й не є пісочницею: інші форми команд можуть їх обійти, а деякі безпечні команди можуть викликати запит. `opencode --auto` сам схвалює правила `ask`, але не `deny`. OpenCode не читає власні правила з `.github/harness.toml` і не запускає хуки `agent-ctl`. Правила мають формат `permission` для OpenCode 1 і перевірені на версії 1.19.5.
 
 Якщо `agent_targets` містить `codex`, `.codex/hooks.json` реєструє hooks `SessionStart` та `PreToolUse` для стартового контексту й підтримуваних команд оболонки. Скіли в `.agents/skills/` безпосередньо включають канонічні шаблони з `.github/skills/`, тому кожен скіл має одне джерело. Codex не підтримує інтерактивне рішення hook `ask`. Коли правило вимагає погодження, hook блокує команду й показує пояснення; інші клієнти зберігають власну поведінку запиту дозволу.
 

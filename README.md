@@ -89,6 +89,33 @@ sh ./scripts/fast-gates.sh
 
 ---
 
+### Push your changes manually
+
+Agents do not push unless you tell them to. To publish your work yourself, use your own terminal (PowerShell or a POSIX shell), not the agent chat.
+
+1. Check the branch, uncommitted files, and the commits that are not on the remote yet:
+
+   ```sh
+   git status
+   git log --oneline HEAD --not --remotes
+   ```
+
+2. Scan the project files for private data:
+
+   ```sh
+   agent-ctl privacy scan
+   ```
+
+3. Push the current branch. `-u` links it to the remote branch, so later a plain `git push` is enough:
+
+   ```sh
+   git push -u origin HEAD
+   ```
+
+Agent rules and approval prompts do not apply to your terminal, but the Git hook `.githooks/pre-push` does. It allows only `main`, `feature/*`, `bug/*`, and `hotfix/*` branches and blocks branch deletion. To push a tag, set `AGENT_APPROVED_GIT_TAG_PUSH` to its exact ref, such as `refs/tags/v1.2.0`. If your branch has another name, such as `feat/login`, rename it first with `git branch -m feature/login`. If the remote rejects the push because it has newer commits, run `git pull --rebase` and push again; do not use `--force`.
+
+---
+
 ### Project Task Canvas
 
 The canvas displays cards from `docs/tasks/`. To change a status, select it on a card and click **Зберегти** (Save); click **Оновити список** (Refresh list) to load external changes. Status updates are written to the Markdown card. If the canvas is not listed, reload extensions or start a new Copilot session.
@@ -97,7 +124,7 @@ Completed cards are hidden by default; the show-completed filter is not an archi
 
 This is a native canvas for hosts that support Copilot SDK Extensions. OpenCode does not open it automatically; in OpenCode, view or edit the cards directly in `docs/tasks/`.
 
-With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. Start OpenCode at the repository root; tool-hook parity is not included.
+With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes repository skills and instruction files. OpenCode loads configured instruction files in every session; it does not apply their `applyTo` metadata for per-file scoping. It asks before commands such as `git push` and blocks name-based process kills; see the [technical reference](./docs/reference.md) for the rules and their limits. Copier also generates `.agents/skills/`, so OpenCode finds generated skills from subdirectories. Tool-hook parity is not included.
 
 With `agent_targets=codex`, Copier writes `.codex/hooks.json` and exposes generated project skills in `.agents/skills/` from their canonical `.github/skills/` sources. The hook registers startup context and a shell command guardrail for supported Codex shell calls. Codex `PreToolUse` does not support `ask` decisions, so a command that needs approval is denied with guidance; other hosts keep their native approval behavior. Use a matching `agent-ctl` build and review/trust the hooks in Codex before using them.
 

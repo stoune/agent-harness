@@ -22,6 +22,21 @@ fail() {
 }
 
 
+assert_opencode_permissions() {
+  python3 - "$1/.opencode/opencode.json" "$3" <<'EOF' || fail "$2 has wrong OpenCode permission rules"
+import json, sys
+rules = json.load(open(sys.argv[1], encoding="utf-8"))["permission"]["bash"]
+iac = sys.argv[2] == "true"
+for p in ("*git push*", "*git -* push*", "*git fetch*", "*git reset*--hard*", "*gh pr create*", "*gh release create*", "*copier update*"):
+    assert rules.get(p) == "ask", p
+for p in ("*taskkill*/IM*", "*Stop-Process*-Name*", "pkill*", "killall*"):
+    assert rules.get(p) == "deny", p
+for p in ("*terraform destroy*", "*tofu destroy*"):
+    assert rules.get(p) == ("deny" if iac else None), p
+assert "*" not in rules, "must not override the user's default shell permission"
+EOF
+}
+
 assert_codex_denied() {
   printf '%s' "$1" | python3 -c 'import json,sys; result=json.load(sys.stdin).get("hookSpecificOutput",{}); assert result.get("hookEventName") == "PreToolUse"; assert result.get("permissionDecision") == "deny"' \
     || fail "$2 did not return a nested Codex deny"
@@ -267,6 +282,7 @@ grep -Fq 'Structural STE-UA' "$PROF_A/.github/instructions/documentation.instruc
 [ -f "$PROF_A/.opencode/opencode.json" ] || fail "missing OpenCode config for all agent targets"
 grep -Fq '"skills": ["./.github/skills"]' "$PROF_A/.opencode/opencode.json" || fail "OpenCode config does not expose generated skills"
 grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_A/.opencode/opencode.json" || fail "OpenCode config does not expose scoped instructions"
+assert_opencode_permissions "$PROF_A" "Profile A" false
 [ ! -e "$PROF_A/.github/skills/learn-init" ] || fail "standard mode unexpectedly generated learning skills"
 [ ! -e "$PROF_A/docs/learning" ] || fail "standard mode unexpectedly generated learning curricula"
 [ ! -e "$PROF_A/docs/decisions.md" ] || fail "standard mode unexpectedly generated a decision journal"
@@ -557,7 +573,20 @@ mkdir -p "$PROF_OPENCODE"
 grep -Fq '"skills": ["./.github/skills"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose generated skills"
 grep -Fq '"instructions": [".github/instructions/*.instructions.md"]' "$PROF_OPENCODE/.opencode/opencode.json" || fail "OpenCode-only config does not expose scoped instructions"
 [ ! -e "$PROF_OPENCODE/.codex/hooks.json" ] || fail "OpenCode-only profile unexpectedly generated Codex hooks"
-[ ! -e "$PROF_OPENCODE/.agents/skills" ] || fail "OpenCode-only profile unexpectedly generated Codex skills"
+assert_opencode_permissions "$PROF_OPENCODE" "OpenCode-only profile" false
+diff -qr "$PROF_OPENCODE/.github/skills" "$PROF_OPENCODE/.agents/skills" >/dev/null 2>&1 \
+  || fail "OpenCode-only skill copies differ from canonical skills"
+PROF_OPENCODE_IAC="$TMP_ROOT/opencode-iac"
+mkdir -p "$PROF_OPENCODE_IAC"
+(
+  cd "$PROF_OPENCODE_IAC"
+  run_copier copy --trust --defaults \
+    -d project_name=opencode-iac \
+    -d agent_targets=opencode \
+    -d stack_iac=true \
+    "$TPL_REPO" .
+)
+assert_opencode_permissions "$PROF_OPENCODE_IAC" "OpenCode IaC profile" true
 [ ! -e "$PROF_OPENCODE/CLAUDE.md" ] || fail "OpenCode-only profile unexpectedly generated CLAUDE.md"
 [ ! -e "$PROF_OPENCODE/.agent/rules/harness.md" ] || fail "OpenCode-only profile unexpectedly generated Antigravity rule"
 
