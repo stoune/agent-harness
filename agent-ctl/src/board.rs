@@ -1,8 +1,9 @@
 //! Read-only board over the task cards of one local clone.
 //!
 //! This module holds the pure rules: which copy of a card wins and which column
-//! it belongs to. `snapshot` gathers the data.
+//! it belongs to. `snapshot` gathers the data and `server` shows it on a local page.
 
+pub mod server;
 pub mod snapshot;
 
 use serde::Serialize;

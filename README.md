@@ -15,7 +15,7 @@ The local `agent-ctl` CLI supports that workflow by creating and validating card
 
 It combines three parts:
 
-- **Global chat skills** (`/bootstrap-harness`, `/task`, `/prd-to-rfc`) for bootstrapping projects and planning work with the appropriate level of detail;
+- **Global chat skills** (`/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/board`) for bootstrapping projects and planning work with the appropriate level of detail;
 - **A modular `Copier` template** that generates only the files matching your repository stack and upgrades cleanly later;
 - **A fast local CLI (`agent-ctl`)** that supports task planning and coordination, plus Git/agent safety hooks, privacy scans, and UI mockup checks.
 
@@ -80,6 +80,7 @@ sh ./scripts/fast-gates.sh
 | --- | --- |
 | **Small fix or refactor (`1–2` files)** | Ask in chat as usual — the agent posts a 3-line plan and edits directly with zero `docs/` files |
 | **New feature** | Run `/task <idea>` — 2–3 quick questions produce **one** `1-Card Spec` in `docs/tasks/<ID>.md` instead of separate `PRD + RFC` files |
+| **See what is in progress** | Run `/board` or ask the agent to show the board. It opens a local read-only page or answers in chat |
 | **Learn a technology** | Select `workflow_mode=learn` and tracks such as Git, Docker, C, Python, Rust, or Zig; use `/learn-init`, `/lab`, `/hint`, and `/check` |
 | **Technical choice (library / DB / layer rule)** | Append **1 row** to `docs/decisions.md` instead of creating separate ADR files |
 | **UI mockup review (Stitch / screenshot)** | Run `/stitch-mockup-to-prd` and inspect pixel alignment in the standalone HTML bench |

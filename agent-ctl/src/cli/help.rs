@@ -59,6 +59,7 @@ USAGE: agent-ctl board <COMMAND> [OPTIONS]
 
 COMMANDS:
   snapshot  Print all task cards of this clone as one JSON document.
+  serve     Show the board on a local read-only page.
 
 Run `agent-ctl board <COMMAND> --help` for details.
 ",
@@ -193,6 +194,14 @@ Print one JSON snapshot of the task cards from every worktree of this local
 clone, together with live claims from Git refs. --json is required. The
 command does not write anything. Read errors are listed in diagnostics.
 "),
+        ("board", "serve") => Some("\
+USAGE: agent-ctl board serve [--port <N>] [--no-open]
+
+Serve a read-only board of this local clone on 127.0.0.1 and open it in the
+browser. Open the page with the printed link: it holds the key of this run.
+--port selects the port; the default 0 picks a free one. --no-open does not
+start the browser. Press Ctrl+C to stop.
+"),
         ("workflow", "validate") => Some("\
 USAGE: agent-ctl workflow validate <FILE>
 
@@ -310,6 +319,7 @@ Generate an HTML comparison using docs/ui-bench/onion-skin-template.html.
 
 fn takes_value(group: &str, command: &str, arg: &str) -> bool {
     match (group, command) {
+        ("board", "serve") => arg == "--port",
         ("plan", "new") => matches!(
             arg,
             "--id" | "--priority" | "--status" | "--depends-on" | "--plan" | "--summary"

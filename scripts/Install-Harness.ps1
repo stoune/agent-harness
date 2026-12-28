@@ -4,7 +4,7 @@ param(
     [string]$BuildMode = 'Auto',
     [switch]$SkipAgentCtlBuild,
     [switch]$EnsureCopier,
-    [string[]]$Skills = @('bootstrap-harness', 'task', 'stitch-mockup-to-prd', 'prd-to-rfc')
+    [string[]]$Skills = @('bootstrap-harness', 'task', 'stitch-mockup-to-prd', 'prd-to-rfc', 'board')
 )
 
 $ErrorActionPreference = 'Stop'

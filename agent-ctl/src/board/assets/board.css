@@ -1,0 +1,182 @@
+:root {
+  color-scheme: light dark;
+  --page: #f4f5f7;
+  --surface: #ffffff;
+  --text: #1a1d21;
+  --muted: #4d5763;
+  --border: #c4cad2;
+  --accent: #0a50c2;
+  --warn-back: #fff0bd;
+  --warn-text: #4a3500;
+  --danger-back: #fde5e5;
+  --danger-text: #7d1212;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121418;
+    --surface: #1d2026;
+    --text: #e9ebee;
+    --muted: #b0b8c3;
+    --border: #454c57;
+    --accent: #93bbfa;
+    --warn-back: #443400;
+    --warn-text: #ffe39a;
+    --danger-back: #4b1717;
+    --danger-text: #ffd6d6;
+  }
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+header, main {
+  max-width: 100rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  justify-content: space-between;
+}
+
+h1 { margin: 0; font-size: 1.4rem; }
+h2 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+h3 { margin: 1rem 0 0.25rem; font-size: 1rem; }
+p { margin: 0.25rem 0; }
+
+.muted, .empty { color: var(--muted); }
+
+.search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+input, button { font: inherit; color: inherit; }
+
+input {
+  width: min(20rem, 100%);
+  padding: 0.4rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 0.4rem;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.banner { padding: 0.6rem 0.8rem; border-radius: 0.4rem; font-weight: 600; }
+.warn { background: var(--warn-back); color: var(--warn-text); }
+.danger { background: var(--danger-back); color: var(--danger-text); }
+
+details { margin: 0.25rem 0 0.75rem; }
+summary { cursor: pointer; color: var(--muted); }
+details.alarm summary { color: var(--text); font-weight: 600; }
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 52rem) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.secondary { margin-top: 1.5rem; }
+
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards.grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  margin-top: 0.5rem;
+}
+
+.card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.card:hover { border-color: var(--accent); }
+.card span { display: block; }
+.card-title { font-size: 1.05rem; font-weight: 600; }
+.card-meta, .card-line { margin-top: 0.2rem; font-size: 0.875rem; color: var(--muted); }
+.card .card-mark {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 0.3rem;
+  background: var(--warn-back);
+  color: var(--warn-text);
+}
+
+.plain {
+  padding: 0.35rem 0.8rem;
+  margin-top: 0.5rem;
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+dialog {
+  width: min(48rem, calc(100vw - 1rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+
+.dialog-head { display: flex; gap: 0.75rem; justify-content: space-between; align-items: start; }
+.dialog-head .plain { margin-top: 0; flex: none; }
+
+dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: 0.25rem 0.75rem; margin: 0.5rem 0; }
+dt { color: var(--muted); }
+dd { margin: 0; white-space: pre-wrap; }
+dd ul { margin: 0; padding-left: 1.2rem; }
+
+pre {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  font: 0.875rem/1.45 ui-monospace, Consolas, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

@@ -4,6 +4,7 @@ A compact replacement for separate `PRD / RFC / ADR` documents. When the project
 
 | Date | Decision | Rationale | Rejected Alternative |
 |---|---|---|---|
+| 2026-12-28 | Serve the board from `agent-ctl board serve` with an embedded page and a GET-only HTTP server on the standard library | One program to install, and the page always matches the snapshot version; three read-only routes need no web dependency | A separate server program; a Node server; the `tiny_http` crate |
 | 2026-12-28 | Make the workflow line 2.x and skip 1.x; ship the read-only board in 2.0.0 before managed transitions and migration | Visibility is the first need, and the board snapshot does not depend on migration | Release 2.0.0 only when the whole workflow engine is complete |
 | 2026-12-28 | Keep live claims in Git refs, add the agent name in claim schema version 2, and let Codex write claims through its command rule | Refs work well across worktrees; the new version makes an old CLI fail closed instead of ignoring a claim | Claims in JSON files; a writable `.git` in Codex |
 | 2026-12-28 | Refine the 2026-12-16 lifecycle decision: add a finite change that groups tasks, and one state field in feature PRDs | A feature PRD stays permanent while its changes finish; one field needs no separate document engine | A PRD that becomes `done`; a separate state machine for each document type |

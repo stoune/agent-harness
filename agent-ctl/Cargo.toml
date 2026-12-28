@@ -9,6 +9,7 @@ description = "Fast native CLI for parallel agentic roadmaps and IDE/Git guardra
 [dependencies]
 atomicwrites = "0.4.4"
 fs2 = "0.4.3"
+getrandom = "0.4.4"
 regex-lite = "0.1"
 sha2 = "0.10"
 serde = { version = "1.0", features = ["derive"] }

@@ -453,7 +453,7 @@ fn assert_help_contract(dir: &Path) {
     assert_root_help_is_navigational(dir, "--help");
 
     let group_cases: &[(&[&str], &[&str])] = &[
-        (&["board"], &["board", "snapshot"]),
+        (&["board"], &["board", "snapshot", "serve"]),
         (
             &["plan"],
             &[
@@ -481,6 +481,10 @@ fn assert_help_contract(dir: &Path) {
     ];
     let command_cases: &[(&[&str], &[&str])] = &[
         (&["board", "snapshot"], &["board", "snapshot", "--json"]),
+        (
+            &["board", "serve"],
+            &["board", "serve", "--port", "--no-open"],
+        ),
         (&["plan", "new"], &["plan", "new", "--priority"]),
         (&["plan", "status"], &["plan", "status", "--ready"]),
         (&["plan", "claim"], &["plan", "claim", "--ttl-minutes"]),
@@ -535,6 +539,10 @@ fn assert_help_contract(dir: &Path) {
     }
 
     let options_before_help: &[(&[&str], &[&str])] = &[
+        (
+            &["board", "serve", "--port", "0", "--no-open"],
+            &["board", "serve", "--port"],
+        ),
         (
             &["plan", "status", "--plan", "demo", "--ready"],
             &["plan", "status", "--ready"],
@@ -3008,4 +3016,400 @@ fn board_snapshot_reports_unreadable_claims_and_worktree_problems() {
     for root in [&repo.path, &config.path, &orphan.path] {
         assert_no_path(&stdout, root);
     }
+}
+
+/// A running `board serve` child; drop kills exactly that process.
+struct BoardServer {
+    child: Child,
+    port: u16,
+    key: String,
+}
+
+impl Drop for BoardServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct HttpReply {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl HttpReply {
+    fn json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|_| panic!("not JSON: {}", self.body))
+    }
+}
+
+impl BoardServer {
+    fn start(dir: &Path) -> Self {
+        let child = Command::new(bin_path())
+            .args(["board", "serve", "--no-open"])
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn board serve");
+        let mut server = Self {
+            child,
+            port: 0,
+            key: String::new(),
+        };
+        let stdout = server.child.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut lines = std::io::BufRead::lines(std::io::BufReader::new(stdout));
+            let first = lines.next().and_then(Result::ok).unwrap_or_default();
+            let second = lines.next().and_then(Result::ok).unwrap_or_default();
+            let _ = sender.send((first, second));
+        });
+        let (first, second) = receiver
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("board serve printed no link");
+        assert!(second.contains("Ctrl+C"), "{second}");
+        let url = first
+            .strip_prefix("Board: http://127.0.0.1:")
+            .unwrap_or_else(|| panic!("unexpected line: {first:?}"));
+        let (port, key) = url.split_once("/#key=").expect("key in the link");
+        server.port = port.parse().unwrap();
+        server.key = key.to_string();
+        assert_eq!(server.key.len(), 64);
+        assert!(server.key.bytes().all(|b| b.is_ascii_hexdigit()));
+        server
+    }
+
+    fn connect(&self) -> std::net::TcpStream {
+        let stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).expect("connect");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
+        stream
+    }
+
+    fn send(&self, bytes: &[u8]) -> HttpReply {
+        let mut stream = self.connect();
+        stream.write_all(bytes).unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        read_reply(stream)
+    }
+
+    /// `headers` replaces the default `Host`; each one ends with CRLF.
+    fn request(&self, method: &str, path: &str, headers: &str) -> HttpReply {
+        self.send(format!("{method} {path} HTTP/1.1\r\n{headers}\r\n").as_bytes())
+    }
+
+    fn host(&self) -> String {
+        format!("Host: 127.0.0.1:{}\r\n", self.port)
+    }
+
+    fn get(&self, path: &str) -> HttpReply {
+        self.request("GET", path, &self.host())
+    }
+
+    fn api(&self, path: &str) -> HttpReply {
+        let headers = format!("{}X-Board-Key: {}\r\n", self.host(), self.key);
+        self.request("GET", path, &headers)
+    }
+
+    fn wait_for(&self, ready: impl Fn(&serde_json::Value) -> bool) -> (serde_json::Value, String) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            let reply = self.api("/api/snapshot");
+            assert_eq!(reply.status, 200);
+            let value = reply.json();
+            if ready(&value) {
+                return (value, reply.body);
+            }
+            assert!(std::time::Instant::now() < deadline, "{value:#}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+}
+
+fn read_reply(mut stream: std::net::TcpStream) -> HttpReply {
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut stream, &mut bytes).expect("read reply");
+    let text = String::from_utf8(bytes).expect("UTF-8 reply");
+    let (head, body) = text.split_once("\r\n\r\n").expect("reply head");
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    for header in [
+        "Cache-Control: no-store",
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: no-referrer",
+        "Cross-Origin-Resource-Policy: same-origin",
+        "X-Frame-Options: DENY",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "Connection: close",
+    ] {
+        assert!(head.contains(header), "missing {header} in {head}");
+    }
+    assert!(!head.to_lowercase().contains("access-control-"), "{head}");
+    if status != 405 || !body.is_empty() {
+        assert!(
+            head.contains(&format!("Content-Length: {}\r\n", body.len())),
+            "{head}"
+        );
+    }
+    HttpReply {
+        status,
+        head: head.to_string(),
+        body: body.to_string(),
+    }
+}
+
+/// Runs a `board serve` command that has to fail at once.
+fn board_serve_exit(dir: &Path, args: &[&str]) -> (i32, String, String) {
+    let mut child = spawn_ctl(dir, args);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{args:?} did not exit");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    wait_ctl(child)
+}
+
+#[test]
+fn board_serve_guards_data_and_serves_static_page() {
+    let repo = TempRepo::new("board-serve");
+    write_board_card(&repo.path, "docs/tasks", "T-1", "ready", "");
+    commit_all(&repo.path);
+    let work = LinkedWorktree::add(&repo, "work");
+    write_board_card(&work.path, "docs/tasks", "T-NEW", "ready", "");
+    let trees = || [&repo.path, &work.path].map(|root| snapshot_tree(root));
+    let before = trees();
+    let server = BoardServer::start(&repo.path);
+    let mut replies = Vec::new();
+
+    let project = repo.path.file_name().unwrap().to_string_lossy();
+    for (path, content_type) in [
+        ("/", "text/html"),
+        ("/board.css", "text/css"),
+        ("/board.js", "text/javascript"),
+        ("/view.js?v=1", "text/javascript"),
+    ] {
+        let reply = server.get(path);
+        assert_eq!(reply.status, 200, "{path}");
+        assert!(reply.head.contains(content_type), "{path}: {}", reply.head);
+        for data in [
+            "T-1",
+            "T-NEW",
+            "Card T",
+            project.as_ref(),
+            server.key.as_str(),
+        ] {
+            assert!(!reply.body.contains(data), "{path} holds {data}");
+        }
+        replies.push(reply);
+    }
+
+    let host = server.host();
+    let keyed = format!("{host}X-Board-Key: {}\r\n", server.key);
+    let snapshot = server.api("/api/snapshot?ignored=1");
+    assert_eq!(snapshot.status, 200);
+    let value = snapshot.json();
+    assert_eq!(value["refreshError"], serde_json::Value::Null);
+    assert!(value["ageSeconds"].is_u64() && value["refreshing"].is_boolean());
+    assert_eq!(board_card(&value["snapshot"], "T-NEW")["worktree"], "work");
+    let listed = board_card(&value["snapshot"], "T-1");
+    assert!(listed.get("file").is_none());
+    // The names the page reads.
+    for name in [
+        "id",
+        "title",
+        "summary",
+        "priority",
+        "status",
+        "path",
+        "revision",
+        "worktree",
+        "column",
+        "attention",
+        "unclaimed",
+        "dependsOn",
+        "blockers",
+        "claim",
+    ] {
+        assert!(listed.get(name).is_some(), "card has no {name}: {listed}");
+    }
+    replies.push(snapshot);
+
+    let card = server.api("/api/cards/T-NEW");
+    assert_eq!(card.status, 200);
+    let value = card.json();
+    let text = fs::read_to_string(work.path.join("docs/tasks/T-NEW.md")).unwrap();
+    assert_eq!(value["text"], text);
+    assert_eq!(value["id"], "T-NEW");
+    assert_eq!(value["path"], "docs/tasks/T-NEW.md");
+    assert_eq!(value["worktree"], "work");
+    assert_eq!(
+        value["revision"],
+        format!("{:x}", Sha256::digest(text.as_bytes()))
+    );
+    replies.push(card);
+
+    let origin = format!("Origin: http://127.0.0.1:{}\r\n", server.port);
+    let wrong_key = format!("{host}X-Board-Key: {}\r\n", "0".repeat(64));
+    let cases: &[(&str, &str, String, u16)] = &[
+        ("GET", "/api/snapshot", host.clone(), 401),
+        ("GET", "/api/cards/T-1", host.clone(), 401),
+        ("GET", "/api/snapshot", wrong_key, 401),
+        ("GET", "/api/snapshot", format!("{keyed}{origin}"), 200),
+        ("GET", "/", format!("{host}Sec-Fetch-Site: none\r\n"), 200),
+        ("GET", "/", String::new(), 403),
+        ("GET", "/", "Host: localhost\r\n".to_string(), 403),
+        ("GET", "/", format!("{host}{host}"), 403),
+        (
+            "GET",
+            "/api/snapshot",
+            format!("{keyed}Origin: http://example.invalid\r\n"),
+            403,
+        ),
+        (
+            "GET",
+            "/api/snapshot",
+            format!("{keyed}Sec-Fetch-Site: cross-site\r\n"),
+            403,
+        ),
+        (
+            "GET",
+            "/",
+            format!("{host}Sec-Fetch-Site: cross-site\r\n"),
+            403,
+        ),
+        ("POST", "/api/snapshot", keyed.clone(), 405),
+        ("HEAD", "/", host.clone(), 405),
+        ("GET", "/missing", host.clone(), 404),
+        ("GET", "/api/missing", keyed.clone(), 404),
+        ("GET", "/api/cards/T-404", keyed.clone(), 404),
+        ("GET", "/api/cards/..%2f..%2fAGENTS", keyed.clone(), 404),
+        ("GET", "/api/cards/../../AGENTS", keyed.clone(), 404),
+        ("GET", "/", format!("{host}Content-Length: 1\r\n"), 400),
+        (
+            "GET",
+            "/",
+            format!("{host}X-Long: {}\r\n", "a".repeat(9000)),
+            431,
+        ),
+    ];
+    for (method, path, headers, status) in cases {
+        let reply = server.request(method, path, headers);
+        assert_eq!(reply.status, *status, "{method} {path} {headers:.200}");
+        if *status == 405 {
+            assert!(reply.head.contains("Allow: GET"), "{}", reply.head);
+        }
+        replies.push(reply);
+    }
+
+    // Garbage, an early disconnect and a stalled head do not stop the server.
+    assert_eq!(server.send(b"\x00\xff\xfe garbage\r\n\r\n").status, 400);
+    assert_eq!(server.send(b"not http").status, 400);
+    drop(server.connect());
+    server.connect().write_all(b"GET /api/sn").unwrap();
+    let mut stalled = server.connect();
+    stalled.write_all(b"GET / HT").unwrap();
+    assert_eq!(read_reply(stalled).status, 400);
+    assert_eq!(server.get("/").status, 200);
+
+    for reply in &replies {
+        for root in [&repo.path, &work.path] {
+            assert_no_path(&format!("{}{}", reply.head, reply.body), root);
+        }
+    }
+    assert_eq!(trees(), before, "board serve must not write");
+}
+
+#[test]
+fn board_serve_refreshes_and_keeps_data_after_errors() {
+    let repo = TempRepo::new("board-refresh");
+    write_board_card(&repo.path, "docs/tasks", "T-1", "ready", "");
+    commit_all(&repo.path);
+    let work = LinkedWorktree::add(&repo, "work");
+    write_board_card(&work.path, "docs/tasks", "T-NEW", "ready", "");
+    let server = BoardServer::start(&repo.path);
+
+    let (code, _, stderr) = run_ctl(&work.path, &["plan", "claim", "T-1"], None);
+    assert_eq!(code, 0, "{stderr}");
+    let (value, _) =
+        server.wait_for(|value| !board_card(&value["snapshot"], "T-1")["claim"].is_null());
+    let card = board_card(&value["snapshot"], "T-1");
+    assert_eq!(card["claim"]["worktree"], "work");
+    for name in [
+        "liveStatus",
+        "claimedAt",
+        "updatedAt",
+        "expiresAt",
+        "expired",
+        "note",
+        "checks",
+    ] {
+        assert!(card["claim"].get(name).is_some(), "claim has no {name}");
+    }
+    assert_eq!(card["column"], "in_progress");
+
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(repo.path.join(".github/harness.toml"), "not = [valid\n").unwrap();
+    let (value, body) = server.wait_for(|value| !value["refreshError"].is_null());
+    let error = value["refreshError"].as_str().unwrap();
+    assert!(error.contains("harness.toml"), "{error}");
+    board_card(&value["snapshot"], "T-NEW");
+    for root in [&repo.path, &work.path] {
+        assert_no_path(&body, root);
+    }
+
+    fs::remove_file(work.path.join("docs/tasks/T-NEW.md")).unwrap();
+    let gone = server.api("/api/cards/T-NEW");
+    assert_eq!(gone.status, 404);
+    assert!(gone.json()["error"].as_str().unwrap().contains("gone"));
+    assert_no_path(&gone.body, &work.path);
+}
+
+#[test]
+fn board_serve_rejects_bad_arguments_and_setup_errors() {
+    let repo = TempRepo::new("board-serve-errors");
+    commit_all(&repo.path);
+    for args in [
+        &["board", "serve", "--unknown"][..],
+        &["board", "serve", "--port"],
+        &["board", "serve", "--port", "many"],
+        &["board", "serve", "--port", "70000"],
+        &["board", "serve", "--port", "1", "--port", "2"],
+        &["board", "serve", "extra"],
+    ] {
+        let (code, stdout, stderr) = board_serve_exit(&repo.path, args);
+        assert_eq!(code, 2, "{args:?} {stderr}");
+        assert!(stdout.is_empty() && !stderr.is_empty());
+    }
+    let failed = |dir: &Path, args: &[&str]| {
+        let (code, stdout, stderr) = board_serve_exit(dir, args);
+        assert_eq!(code, 1, "{args:?} {stderr}");
+        assert!(stdout.is_empty() && !stderr.is_empty());
+    };
+
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port().to_string();
+    failed(
+        &repo.path,
+        &["board", "serve", "--no-open", "--port", &port],
+    );
+
+    let outside = std::env::temp_dir().join(format!(
+        "agent-ctl-serve-outside-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&outside).unwrap();
+    failed(&outside, &["board", "serve", "--no-open"]);
+    fs::remove_dir_all(&outside).unwrap();
+
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(repo.path.join(".github/harness.toml"), "not = [valid\n").unwrap();
+    failed(&repo.path, &["board", "serve", "--no-open"]);
 }

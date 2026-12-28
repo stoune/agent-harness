@@ -25,6 +25,7 @@ summary: Offer the read only board in Copier and gate the first 2.x release.
 ## Approach & Touched Modules
 
 - Update `copier.yml`, template configuration and setup guides. Pin the minimum compatible CLI version.
+- With the board on, tell agents in the generated `AGENTS.md` how to open it. Ship the `board` skill with the template.
 - Integrate current `main` into the 2.x line before the release.
 - Extend Windows and POSIX E2E suites with board on and off, without Copilot.
 - Describe the claim schema change and the skipped 1.x series in the release notes.

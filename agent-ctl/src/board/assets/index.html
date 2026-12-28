@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Board</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/board.css">
+  <script type="module" src="/board.js"></script>
+</head>
+<body>
+  <header>
+    <div class="heading">
+      <h1 id="project">Board</h1>
+      <p class="muted"><span id="worktree"></span> <span id="updated"></span></p>
+    </div>
+    <div class="search">
+      <label for="search" id="search-label">Search</label>
+      <input id="search" type="search" autocomplete="off" spellcheck="false">
+    </div>
+  </header>
+
+  <main>
+    <p id="connection" class="banner danger" hidden>
+      <span id="connection-text" role="alert"></span>
+      <span id="connection-age"></span>
+    </p>
+    <p id="warning" class="banner warn" role="status" hidden></p>
+    <details id="diagnostics" hidden>
+      <summary id="diagnostics-summary"></summary>
+      <ul id="diagnostics-list"></ul>
+    </details>
+    <p id="loading" class="muted" role="status">Loading…</p>
+
+    <div id="board" hidden>
+      <div class="columns">
+        <section aria-labelledby="title-needsYou">
+          <h2 id="title-needsYou"></h2>
+          <ul id="list-needsYou" class="cards"></ul>
+          <p id="empty-needsYou" class="empty" hidden></p>
+        </section>
+        <section aria-labelledby="title-inProgress">
+          <h2 id="title-inProgress"></h2>
+          <ul id="list-inProgress" class="cards"></ul>
+          <p id="empty-inProgress" class="empty" hidden></p>
+        </section>
+        <section aria-labelledby="title-next">
+          <h2 id="title-next"></h2>
+          <ul id="list-next" class="cards"></ul>
+          <p id="empty-next" class="empty" hidden></p>
+          <button id="toggle-next" type="button" class="plain" hidden></button>
+        </section>
+      </div>
+
+      <section class="secondary" aria-labelledby="title-backlog">
+        <h2 id="title-backlog"></h2>
+        <button id="toggle-backlog" type="button" class="plain" aria-controls="list-backlog"></button>
+        <ul id="list-backlog" class="cards grid"></ul>
+        <p id="empty-backlog" class="empty" hidden></p>
+      </section>
+      <section class="secondary" aria-labelledby="title-done">
+        <h2 id="title-done"></h2>
+        <button id="toggle-done" type="button" class="plain" aria-controls="list-done"></button>
+        <ul id="list-done" class="cards grid"></ul>
+        <p id="empty-done" class="empty" hidden></p>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="dialog-head">
+      <h2 id="details-title"></h2>
+      <button id="details-close" type="button" class="plain"></button>
+    </div>
+    <p id="details-gone" class="banner warn" hidden></p>
+    <div id="details-meta"></div>
+    <h3 id="details-file"></h3>
+    <p id="details-path" class="muted"></p>
+    <p id="details-status" role="status"></p>
+    <pre id="details-text" tabindex="0" hidden></pre>
+  </dialog>
+</body>
+</html>

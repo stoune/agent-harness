@@ -148,7 +148,7 @@ Use this table to find a command group. Command names, flags, and output are Eng
 | Group | Purpose | Main commands | Details |
 |---|---|---|---|
 | `plan` | Task cards, ready tasks, claims | `new`, `status`, `claim`, `progress`, `release`, `validate`, `sync` | [plan](#agent-ctl-plan-examples) |
-| `board` | Snapshot of all cards and claims | `snapshot --json` | [board](#agent-ctl-board-examples) |
+| `board` | Snapshot and local page of all cards and claims | `snapshot --json`, `serve` | [board](#agent-ctl-board-examples) |
 | `decision` | Decision journal | `validate`, `add`, `migrate plan`, `migrate preview`, `migrate apply` | [decision](#decision-journal-decision) |
 | `hook`, `privacy`, `lesson` | Guardrails, privacy scan, lessons | `privacy scan --staged`, `lesson add` | [hook, privacy, and lesson](#agent-ctl-hook-privacy-lesson-examples) |
 | `stitch` | Stitch mockup and UI utilities | see the group | [stitch](#agent-ctl-stitch-examples) |
@@ -245,7 +245,7 @@ see a validation error. Try a valid but undeclared transition on an instance
 to see it rejected without changing the state.
 
 <a id="agent-ctl-board-examples"></a>
-### Board snapshot (`board`)
+### Board (`board`)
 
 ```text
 agent-ctl board snapshot --json
@@ -262,6 +262,25 @@ The command prints one JSON document with all task cards and claims. It writes n
 - The worktree that owns an active claim provides the card. Without an active claim, the most advanced status wins. The `card_differs` diagnostic reports different statuses.
 - `diagnostics` lists problems. `complete: false` means some data could not be read.
 - The snapshot covers one local clone and its worktrees. It does not see other clones or cloud copies.
+
+#### Local page (`board serve`)
+
+```text
+agent-ctl board serve [--port <N>] [--no-open]
+```
+
+The command shows the board on a page in your browser. It prints a link and opens it.
+
+- `--port <N>` selects the port. The default is `0`: the system picks a free port.
+- `--no-open` does not start the browser.
+- The page shows what waits for you, what is in progress and what is next. The backlog and finished tasks are collapsed. A card opens its details and its file. The search covers all sections. The page is in Ukrainian or English, following the browser language.
+- The page is read-only. It changes no cards, claims or Git data.
+- The page is local. It listens only on `127.0.0.1` and works offline.
+- Open it with the printed link. The link holds the key of this run. After a restart, use the new link.
+- The page checks for new data while it is visible.
+- Press Ctrl+C to stop the server.
+- The page covers one local clone and its worktrees, like the snapshot.
+- A wrong argument exits with status `2`. A directory without a Git repository, a configuration that cannot be read or a busy port exits with status `1`.
 
 ### Decision Journal (`decision`)
 

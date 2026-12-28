@@ -52,6 +52,9 @@ pub struct CardView {
     pub depends_on: Vec<String>,
     pub blockers: Vec<Blocker>,
     pub claim: Option<ClaimView>,
+    /// Absolute path of the picked copy, for the local server. Never serialized.
+    #[serde(skip)]
+    pub(super) file: PathBuf,
 }
 
 #[derive(Debug, Serialize)]
@@ -461,6 +464,7 @@ fn card_view(
         depends_on: card.depends_on,
         blockers,
         claim,
+        file: card.path,
     }
 }
 
@@ -664,6 +668,7 @@ fn redact(diagnostics: &mut [Diagnostic], root: &Path, worktrees: &[Worktree]) {
         }
         roots.push((forward, replacement));
     };
+    add(&root.to_string_lossy(), ".");
     for worktree in worktrees {
         add(&worktree.listed_path, ".");
         add(&worktree.path.to_string_lossy(), ".");
@@ -678,6 +683,21 @@ fn redact(diagnostics: &mut [Diagnostic], root: &Path, worktrees: &[Worktree]) {
             diagnostic.message = replace_root(&diagnostic.message, path, replacement);
         }
     }
+}
+
+/// Removes worktree paths from a text, such as the error of a failed `build`.
+pub(super) fn redact_text(repo_root: &Path, text: &str) -> String {
+    let root = git::clean_path(repo_root);
+    let worktrees = list_worktrees(&root).unwrap_or_default();
+    let mut wrapped = [Diagnostic {
+        code: "",
+        message: text.to_string(),
+        worktree: None,
+        task: None,
+    }];
+    redact(&mut wrapped, &root, &worktrees);
+    let [diagnostic] = wrapped;
+    diagnostic.message
 }
 
 /// Replaces `root` where it is a whole path prefix: `root/x` becomes `x` and a

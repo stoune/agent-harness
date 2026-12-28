@@ -5,7 +5,7 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-SKILLS_LIST="${HARNESS_SKILLS:-bootstrap-harness task stitch-mockup-to-prd prd-to-rfc}"
+SKILLS_LIST="${HARNESS_SKILLS:-bootstrap-harness task stitch-mockup-to-prd prd-to-rfc board}"
 
 chmod +x "$SCRIPT_DIR/install-harness.sh" "$SCRIPT_DIR/build-agent-ctl.sh" "$SCRIPT_DIR/invoke-copier.sh" 2>/dev/null || true
 

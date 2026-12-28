@@ -69,6 +69,7 @@ Active tasks live in `docs/tasks/<ID>.md` and sync into `docs/roadmap.md` (`<= 2
 | --- | --- |
 | Scaffold a new task card | `agent-ctl plan new "<title>" --priority P1 --sync` |
 | Check ready tasks & claims | `agent-ctl plan status --ready` |
+| Show the board to the user | `agent-ctl board serve` in the background (see `skills/board/SKILL.md`) |
 | Claim a task | `agent-ctl plan claim <ID> --note "<slice>"` |
 | Record check progress | `agent-ctl plan progress <ID> --check "<gate passed>"` |
 | Release a claim | `agent-ctl plan release <ID>` |

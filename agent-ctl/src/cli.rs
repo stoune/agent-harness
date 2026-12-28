@@ -118,12 +118,27 @@ where
 }
 
 fn dispatch_board(args: &[String]) -> i32 {
-    if args.first().map(String::as_str) != Some("snapshot") {
-        eprintln!("ERROR: unknown `board` subcommand; usage: agent-ctl board snapshot --json");
-        return 2;
+    match args.first().map(String::as_str) {
+        Some("snapshot") => dispatch_board_snapshot(&args[1..]),
+        Some("serve") => dispatch_board_serve(&args[1..]),
+        _ => {
+            eprintln!(
+                "ERROR: unknown `board` subcommand; usage: agent-ctl board (snapshot --json | serve [--port <N>] [--no-open])"
+            );
+            2
+        }
     }
+}
+
+fn board_repo_root() -> Result<std::path::PathBuf, String> {
+    env::current_dir()
+        .map(|cwd| git::resolve_repo_root(&cwd))
+        .map_err(|error| format!("cannot determine current directory: {error}"))
+}
+
+fn dispatch_board_snapshot(args: &[String]) -> i32 {
     let mut json = false;
-    for arg in &args[1..] {
+    for arg in args {
         if arg != "--json" {
             eprintln!("ERROR: unknown argument for `board snapshot`: {arg:?}");
             return 2;
@@ -134,21 +149,52 @@ fn dispatch_board(args: &[String]) -> i32 {
         eprintln!("ERROR: `agent-ctl board snapshot` requires `--json`.");
         return 2;
     }
-    let cwd = match env::current_dir() {
-        Ok(cwd) => cwd,
-        Err(error) => {
-            eprintln!("ERROR: cannot determine current directory: {error}");
-            return 1;
-        }
-    };
-    let result = board::snapshot::build(&git::resolve_repo_root(&cwd)).and_then(|snapshot| {
-        serde_json::to_string_pretty(&snapshot).map_err(|error| format!("JSON error: {error}"))
-    });
+    let result = board_repo_root()
+        .and_then(|root| board::snapshot::build(&root))
+        .and_then(|snapshot| {
+            serde_json::to_string_pretty(&snapshot).map_err(|error| format!("JSON error: {error}"))
+        });
     match result {
         Ok(text) => {
             println!("{text}");
             0
         }
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            1
+        }
+    }
+}
+
+fn dispatch_board_serve(args: &[String]) -> i32 {
+    let mut port = None;
+    let mut open = true;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--no-open" => open = false,
+            "--port" if port.is_none() => {
+                let value = args.next();
+                match value.and_then(|value| value.parse::<u16>().ok()) {
+                    Some(number) => port = Some(number),
+                    None => {
+                        eprintln!("ERROR: `--port` needs a number from 0 to 65535.");
+                        return 2;
+                    }
+                }
+            }
+            _ => {
+                eprintln!("ERROR: unknown argument for `board serve`: {arg:?}");
+                return 2;
+            }
+        }
+    }
+    let options = board::server::Options {
+        port: port.unwrap_or(0),
+        open,
+    };
+    match board_repo_root().and_then(|root| board::server::run(&root, &options)) {
+        Ok(()) => 0,
         Err(error) => {
             eprintln!("ERROR: {error}");
             1
