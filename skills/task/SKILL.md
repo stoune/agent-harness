@@ -2,7 +2,7 @@
 name: task
 description: Adaptive lightweight entry point (/task) that triages requests by size, runs a short 2-3 question interview for features, and creates a 1-Card Spec instead of separate PRD/RFC/ADR files.
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # Skill: Adaptive Task Workflow (`/task`)

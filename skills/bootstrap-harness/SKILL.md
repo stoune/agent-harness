@@ -2,7 +2,7 @@
 name: bootstrap-harness
 description: Detect project technology stack markers and initialize or update the modular Agentic Development Harness via Copier and native agent-ctl.
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # Skill: Bootstrap Harness (`/bootstrap-harness`)

@@ -2,7 +2,7 @@
 name: stitch-mockup-to-prd
 description: Turn a Google Stitch export or UI mockup into a plain-language PRD with extracted assets, visual gap tables, Stitch prompt guardrails, and onion-skin acceptance criteria.
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # Skill: Stitch / UI Mockup to PRD (`/stitch-mockup-to-prd`)
