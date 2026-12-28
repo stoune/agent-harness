@@ -42,6 +42,8 @@ pub struct PlanEntryConfig {
 pub struct GuardrailsConfig {
     pub protected_branches: Vec<String>,
     pub include_copilot_coauthor: bool,
+    /// Defaults to `true` so configs written before this key keep their behavior.
+    pub include_agent_coauthors: bool,
     pub allow_git_remote: bool,
     pub allow_git_remote_env: String,
     pub interactive_approval: bool,
@@ -58,6 +60,7 @@ impl Default for GuardrailsConfig {
         Self {
             protected_branches: vec!["main".to_string(), "master".to_string()],
             include_copilot_coauthor: false,
+            include_agent_coauthors: true,
             allow_git_remote: false,
             allow_git_remote_env: "AGENT_ALLOW_GIT_REMOTE".to_string(),
             interactive_approval: false,

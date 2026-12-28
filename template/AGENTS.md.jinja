@@ -8,9 +8,10 @@
 |---|---|
 | Protected branches | Do not commit directly to `{{ protected_branches }}` unless the user explicitly authorizes that specific commit. Never force-mutate these branches. |
 | Remote Git | Do not run `git push` or `git fetch` unless the user explicitly instructs you. |
-| Commit co-author setting | Before an agent-created commit, read `[guardrails].include_copilot_coauthor` in `.github/harness.toml`. |
-| Commit co-author enabled | If the setting is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
-| Commit co-author disabled | If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer from each new commit message. |
+| Commit co-author settings | Before an agent-created commit, read `[guardrails].include_copilot_coauthor` and `[guardrails].include_agent_coauthors` in `.github/harness.toml`. |
+| Copilot co-author enabled | In Copilot, if `include_copilot_coauthor` is `true`, add exactly `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. |
+| Agent co-author enabled | In Claude Code, Codex, Cursor, or Aider, if `include_agent_coauthors` is `true`, keep your client's default `Co-authored-by` trailer. Do not add the trailer of another agent. |
+| Commit co-author disabled | If a setting is `false`, `.githooks/commit-msg` removes the matching agent trailers from each new commit message. Trailers for people stay. |
 | Existing commits | Do not rewrite existing commits, except for the feature rebase in Local Feature Integration. |
 | Git stash | Record status, identify the changes, and confirm a restore plan first. Stash agent-owned changes, or other changes only with explicit user approval. Before `drop` or `clear`, identify the stash entries and proceed only on explicit user instruction. Before a merge or branch switch, check the target worktree; if it is dirty, preserve its changes and stop or use a separate clean worktree. |
 | Process control | Terminate processes only by verified owned PID (`Stop-Process -Id <PID>`). |

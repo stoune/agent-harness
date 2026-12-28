@@ -156,6 +156,7 @@ try {
         -d docs_language=uk `
         -d use_sharded_roadmap=true `
         -d include_copilot_coauthor=true `
+        -d include_agent_coauthors=true `
         -d stack_kotlin=android `
         -d kotlin_base_package=com.acme.wallet `
         -d stack_rust=false `
@@ -205,8 +206,9 @@ try {
     Assert-True ($documentationA.Contains('Structural STE-UA')) 'Profile A missing Ukrainian structural guidance'
     Assert-True ($standardAgents.Contains('Planning Workflow (`standard` Mode)')) 'Profile A standard workflow changed unexpectedly'
     Assert-True ($standardAgents.Contains('include_copilot_coauthor')) 'Profile A should document the co-author setting'
+    Assert-True ($standardAgents.Contains('include_agent_coauthors')) 'Profile A should document the agent co-author setting'
     Assert-True ($standardAgents.Contains('Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>')) 'Profile A should specify the exact co-author trailer'
-    Assert-True ($standardAgents.Contains('If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer')) 'Profile A should document commit-msg enforcement when disabled'
+    Assert-True ($standardAgents.Contains('If a setting is `false`, `.githooks/commit-msg` removes the matching agent trailers')) 'Profile A should document commit-msg enforcement when disabled'
     Assert-True ($standardAgents.Contains('Use worktree-relative shell paths')) 'Generated instructions omit worktree-relative command paths'
     Assert-True ($standardAgents.Contains('Do not bypass hooks or approvals')) 'Generated instructions omit integration permission boundaries'
     Assert-True ($standardAgents.Contains('Rebase only the feature branch onto the target branch')) 'Generated instructions omit feature rebasing'
@@ -223,6 +225,7 @@ try {
     Assert-True ($rebaseIndex -lt $checksIndex -and $checksIndex -lt $mergeIndex -and $mergeIndex -lt $verifyIndex -and $verifyIndex -lt $cleanupIndex) 'Generated integration steps are out of order'
     $profileAHarness = Get-Content -Raw (Join-Path $ProfileADir '.github\harness.toml')
     Assert-True ($profileAHarness.Contains('include_copilot_coauthor = true')) 'Profile A should render the enabled co-author setting'
+    Assert-True ($profileAHarness.Contains('include_agent_coauthors = true')) 'Profile A should render the enabled agent co-author setting'
     Assert-True ($standardAgents.Contains('Never change paths to bypass an approval or access restriction')) 'Generated instructions omit permission boundaries'
     Assert-True (-not $standardAgents.Contains('Learning Workflow')) 'Profile A standard workflow contains tutor instructions'
     Assert-True ((Get-Content -Raw (Join-Path $ProfileADir 'CLAUDE.md')).Trim() -eq '@AGENTS.md') 'CLAUDE.md must import AGENTS.md'
@@ -395,10 +398,13 @@ try {
     Invoke-CheckedGit $ProfileADir @('add', '.')
     $atSign = [char]64
     $copilotTrailer = 'Co-authored-by: Copilot <223556219+Copilot' + $atSign + 'users.noreply.github.com>'
+    $claudeTrailer = 'Co-Authored-By: Claude Model 1.2 <noreply' + $atSign + 'anthropic.com>'
+    $codexTrailer = 'Co-authored-by: Codex <noreply' + $atSign + 'openai.com>'
     $otherTrailer = 'Co-authored-by: Other Person <other' + $atSign + 'example.invalid>'
-    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002', '-m', $copilotTrailer)
+    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'feat: bootstrap mobile-wallet and add T-002', '-m', $copilotTrailer, '-m', $claudeTrailer)
     $enabledCommitMessage = (Invoke-CheckedGit $ProfileADir @('log', '-1', '--format=%B')) -join "`n"
     Assert-True ($enabledCommitMessage.Contains($copilotTrailer)) 'commit-msg hook removed the Copilot trailer when enabled'
+    Assert-True ($enabledCommitMessage.Contains($claudeTrailer)) 'commit-msg hook removed the Claude trailer when enabled'
     $roadmapAfterCommit = Get-Content -Raw (Join-Path $ProfileADir 'docs\roadmap.md')
     Assert-True ($roadmapAfterCommit.Contains('[`T-002`](./tasks/T-002.md)')) 'pre-commit hook did not sync T-002 into docs/roadmap.md'
     $t2Bytes = [System.IO.File]::ReadAllBytes($task2Path)
@@ -406,15 +412,18 @@ try {
 
     $harnessConfigPath = Join-Path $ProfileADir '.github\harness.toml'
     $harnessConfig = [System.IO.File]::ReadAllText($harnessConfigPath)
-    $disabledHarnessConfig = $harnessConfig.Replace('include_copilot_coauthor = true', 'include_copilot_coauthor = false')
+    $disabledHarnessConfig = $harnessConfig.Replace('include_copilot_coauthor = true', 'include_copilot_coauthor = false').Replace('include_agent_coauthors = true', 'include_agent_coauthors = false')
+    Assert-True ($disabledHarnessConfig.Contains('include_agent_coauthors = false')) 'Profile A agent co-author setting was not found for the disabled-hook test'
     Assert-True ($disabledHarnessConfig -ne $harnessConfig) 'Profile A co-author setting was not found for the disabled-hook test'
     [System.IO.File]::WriteAllText($harnessConfigPath, $disabledHarnessConfig, [System.Text.UTF8Encoding]::new($false))
     $commitMsgTestPath = Join-Path $ProfileADir 'docs\commit-msg-hook-test.txt'
     [System.IO.File]::WriteAllText($commitMsgTestPath, "commit-msg hook test`n", [System.Text.UTF8Encoding]::new($false))
     Invoke-CheckedGit $ProfileADir ('add', '.github\harness.toml', 'docs\commit-msg-hook-test.txt')
-    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'test: strip disabled Copilot trailer', '-m', $copilotTrailer, '-m', $otherTrailer)
+    Invoke-CheckedGit $ProfileADir ('commit', '-q', '-m', 'test: strip disabled agent trailers', '-m', $copilotTrailer, '-m', $claudeTrailer, '-m', $codexTrailer, '-m', $otherTrailer)
     $disabledCommitMessage = (Invoke-CheckedGit $ProfileADir @('log', '-1', '--format=%B')) -join "`n"
     Assert-True (-not $disabledCommitMessage.Contains($copilotTrailer)) 'commit-msg hook kept the Copilot trailer when disabled'
+    Assert-True (-not $disabledCommitMessage.Contains($claudeTrailer)) 'commit-msg hook kept the Claude trailer when disabled'
+    Assert-True (-not $disabledCommitMessage.Contains($codexTrailer)) 'commit-msg hook kept the Codex trailer when disabled'
     Assert-True ($disabledCommitMessage.Contains($otherTrailer)) 'commit-msg hook removed a different co-author trailer'
 
     # Verify pre-push allows only the configured local and remote branch refs.
@@ -475,6 +484,7 @@ try {
     Assert-True (-not (Test-Path (Join-Path $ProfileBDir '.agents\skills'))) 'Default non-Codex profile unexpectedly generated Codex skills'
     $profileBHarness = Get-Content -Raw (Join-Path $ProfileBDir '.github\harness.toml')
     Assert-True ($profileBHarness.Contains('include_copilot_coauthor = false')) 'Profile B should default the co-author setting to disabled'
+    Assert-True ($profileBHarness.Contains('include_agent_coauthors = false')) 'Profile B should default the agent co-author setting to disabled'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.githooks\commit-msg')) 'Profile B missing commit-msg hook'
     Assert-True (Test-Path (Join-Path $ProfileBDir 'deny.toml')) 'Profile B missing deny.toml'
     Assert-True (Test-Path (Join-Path $ProfileBDir '.github\instructions\rust.instructions.md')) 'Profile B missing rust.instructions.md'

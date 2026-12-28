@@ -1,4 +1,4 @@
-use crate::config::HarnessConfig;
+use crate::config::{GuardrailsConfig, HarnessConfig};
 use crate::git;
 use crate::plan;
 use regex_lite::Regex;
@@ -10,8 +10,19 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-const COPILOT_COAUTHOR_TRAILER: &str =
-    "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>";
+/// Copilot CLI and coding agent, then the VS Code Git extension.
+const COPILOT_COAUTHOR_TRAILERS: &[&str] = &[
+    "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>",
+    "Co-authored-by: Copilot <copilot@github.com>",
+];
+
+/// Claude Code, Codex, Cursor, and Aider.
+const AGENT_COAUTHOR_EMAILS: &[&str] = &[
+    "noreply@anthropic.com",
+    "noreply@openai.com",
+    "cursoragent@cursor.com",
+    "aider@aider.chat",
+];
 
 const BINARY_OR_CRLF_SKIP_EXTS: &[&str] = &[
     "bat", "cmd", "png", "ico", "jpg", "jpeg", "webp", "gif", "bmp", "rgba", "ttf", "otf", "woff",
@@ -205,7 +216,10 @@ pub fn cmd_commit_msg(repo_root: &Path, message_path: &Path) -> i32 {
             return 1;
         }
     };
-    if hooks_skipped(&config) || config.guardrails.include_copilot_coauthor {
+    let guardrails = &config.guardrails;
+    if hooks_skipped(&config)
+        || (guardrails.include_copilot_coauthor && guardrails.include_agent_coauthors)
+    {
         return 0;
     }
 
@@ -224,7 +238,7 @@ pub fn cmd_commit_msg(repo_root: &Path, message_path: &Path) -> i32 {
             return 1;
         }
     };
-    let filtered = strip_copilot_coauthor_trailer(&message);
+    let filtered = strip_disabled_coauthor_trailers(&message, guardrails);
     if filtered != message {
         if let Err(err) = fs::write(&message_path, &filtered) {
             eprintln!(
@@ -237,16 +251,49 @@ pub fn cmd_commit_msg(repo_root: &Path, message_path: &Path) -> i32 {
     0
 }
 
-fn strip_copilot_coauthor_trailer(message: &[u8]) -> Vec<u8> {
+fn strip_disabled_coauthor_trailers(message: &[u8], guardrails: &GuardrailsConfig) -> Vec<u8> {
     let mut filtered = Vec::with_capacity(message.len());
     for line in message.split_inclusive(|byte| *byte == b'\n') {
         let line_content = line.strip_suffix(b"\n").unwrap_or(line);
         let line_content = line_content.strip_suffix(b"\r").unwrap_or(line_content);
-        if line_content != COPILOT_COAUTHOR_TRAILER.as_bytes() {
+        let disabled = (!guardrails.include_copilot_coauthor
+            && is_copilot_coauthor_trailer(line_content))
+            || (!guardrails.include_agent_coauthors && is_agent_coauthor_trailer(line_content));
+        if !disabled {
             filtered.extend_from_slice(line);
         }
     }
     filtered
+}
+
+fn is_copilot_coauthor_trailer(line: &[u8]) -> bool {
+    COPILOT_COAUTHOR_TRAILERS
+        .iter()
+        .any(|trailer| line == trailer.as_bytes())
+}
+
+/// Matches by email because agents put the model name in the display name,
+/// for example `Claude <model>` or `aider (<model>)`.
+fn is_agent_coauthor_trailer(line: &[u8]) -> bool {
+    let Ok(line) = std::str::from_utf8(line) else {
+        return false;
+    };
+    let Some((key, value)) = line.split_once(':') else {
+        return false;
+    };
+    if !key.eq_ignore_ascii_case("co-authored-by") {
+        return false;
+    }
+    let Some((_, email)) = value
+        .trim_end()
+        .strip_suffix('>')
+        .and_then(|value| value.rsplit_once('<'))
+    else {
+        return false;
+    };
+    AGENT_COAUTHOR_EMAILS
+        .iter()
+        .any(|known| email.eq_ignore_ascii_case(known))
 }
 
 pub fn cmd_pre_tool_use(repo_root: &Path) -> i32 {
@@ -1526,29 +1573,81 @@ mod tests {
         assert!(check_shell_command("sudo /usr/bin/terraform destroy", &cfg, false).is_some());
     }
 
+    fn coauthor_policy(copilot: bool, agents: bool) -> GuardrailsConfig {
+        GuardrailsConfig {
+            include_copilot_coauthor: copilot,
+            include_agent_coauthors: agents,
+            ..GuardrailsConfig::default()
+        }
+    }
+
+    const AGENT_TRAILERS: &[&str] = &[
+        "Co-Authored-By: Claude Model 1.2 <noreply@anthropic.com>",
+        "Co-Authored-By: Claude Code <noreply@anthropic.com>",
+        "Co-authored-by: Codex <noreply@openai.com>",
+        "Co-authored-by: Cursor <cursoragent@cursor.com>",
+        "Co-authored-by: aider (vendor/model) <aider@aider.chat>",
+    ];
+
     #[test]
-    fn strips_only_the_exact_copilot_trailer_and_preserves_line_endings() {
+    fn strips_only_exact_copilot_trailers_and_preserves_line_endings() {
+        for trailer in COPILOT_COAUTHOR_TRAILERS {
+            let message = format!(
+                "subject\r\n\r\n{trailer}\r\nCo-authored-by: Other Person <other@example.invalid>\r\n"
+            )
+            .into_bytes();
+            let expected =
+                b"subject\r\n\r\nCo-authored-by: Other Person <other@example.invalid>\r\n";
+
+            assert_eq!(
+                strip_disabled_coauthor_trailers(&message, &coauthor_policy(false, true)),
+                expected
+            );
+            assert_eq!(
+                strip_disabled_coauthor_trailers(&message, &coauthor_policy(true, false)),
+                message
+            );
+        }
+    }
+
+    #[test]
+    fn strips_known_agent_trailers_only_when_disabled() {
+        for trailer in AGENT_TRAILERS {
+            let message = format!("subject\n\n{trailer}\n").into_bytes();
+
+            assert_eq!(
+                strip_disabled_coauthor_trailers(&message, &coauthor_policy(true, false)),
+                b"subject\n\n",
+                "{trailer}"
+            );
+            assert_eq!(
+                strip_disabled_coauthor_trailers(&message, &coauthor_policy(false, true)),
+                message,
+                "{trailer}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaves_people_and_non_trailer_lines_unchanged() {
+        let copilot = COPILOT_COAUTHOR_TRAILERS[0];
         let message = format!(
-            "subject\r\n\r\n{COPILOT_COAUTHOR_TRAILER}\r\nCo-authored-by: Other Person <other@example.invalid>\r\n"
+            "subject\n\nMention noreply@anthropic.com in text\n {copilot}\nReviewed-by: Codex <noreply@openai.com>\nCo-authored-by: Claude Person <claude@example.invalid>\nCo-authored-by: Other Person <other@example.invalid>\n"
         )
         .into_bytes();
-        let expected = b"subject\r\n\r\nCo-authored-by: Other Person <other@example.invalid>\r\n";
 
-        assert_eq!(strip_copilot_coauthor_trailer(&message), expected);
+        assert_eq!(
+            strip_disabled_coauthor_trailers(&message, &coauthor_policy(false, false)),
+            message
+        );
     }
 
     #[test]
-    fn leaves_messages_without_the_copilot_trailer_unchanged() {
-        let message = b"subject\n\nCo-authored-by: Other Person <other@example.invalid>\n";
+    fn missing_agent_coauthor_setting_keeps_agent_trailers() {
+        let config: HarnessConfig =
+            toml::from_str("[guardrails]\ninclude_copilot_coauthor = false\n").unwrap();
 
-        assert_eq!(strip_copilot_coauthor_trailer(message), message);
-    }
-
-    #[test]
-    fn leaves_non_exact_copilot_lines_unchanged() {
-        let message = format!("subject\n\n {COPILOT_COAUTHOR_TRAILER}\n").into_bytes();
-
-        assert_eq!(strip_copilot_coauthor_trailer(&message), message);
+        assert!(config.guardrails.include_agent_coauthors);
     }
 
     #[test]
@@ -1565,7 +1664,7 @@ mod tests {
         fs::create_dir_all(&github).unwrap();
         let config_path = github.join("harness.toml");
         let message_path = root.join("COMMIT_EDITMSG");
-        let original = format!("subject\n\n{COPILOT_COAUTHOR_TRAILER}\n").into_bytes();
+        let original = format!("subject\n\n{}\n", COPILOT_COAUTHOR_TRAILERS[0]).into_bytes();
 
         fs::write(
             &config_path,

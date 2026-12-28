@@ -264,6 +264,7 @@ git -C "$PROF_A" config user.email "e2e@example.invalid"
     -d docs_language=uk \
     -d use_sharded_roadmap=true \
     -d include_copilot_coauthor=true \
+    -d include_agent_coauthors=true \
     -d stack_kotlin=android \
     -d kotlin_base_package=com.acme.wallet \
     -d stack_rust=false \
@@ -293,8 +294,9 @@ assert_opencode_permissions "$PROF_A" "Profile A" false
 [ ! -e "$PROF_A/.github/decision-sequence.toml" ] || fail "standard mode unexpectedly generated a decision sequence"
 grep -q 'Planning Workflow (`standard` Mode)' "$PROF_A/AGENTS.md" || fail "standard workflow changed unexpectedly"
 grep -Fq 'include_copilot_coauthor' "$PROF_A/AGENTS.md" || fail "Profile A should document the co-author setting"
+grep -Fq 'include_agent_coauthors' "$PROF_A/AGENTS.md" || fail "Profile A should document the agent co-author setting"
 grep -Fq 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' "$PROF_A/AGENTS.md" || fail "Profile A should specify the exact co-author trailer"
-grep -Fq 'If the setting is `false`, `.githooks/commit-msg` removes the exact Copilot trailer' "$PROF_A/AGENTS.md" || fail "Profile A should document commit-msg enforcement when disabled"
+grep -Fq 'If a setting is `false`, `.githooks/commit-msg` removes the matching agent trailers' "$PROF_A/AGENTS.md" || fail "Profile A should document commit-msg enforcement when disabled"
 grep -Fq 'Use worktree-relative shell paths' "$PROF_A/AGENTS.md" || fail "generated instructions omit worktree-relative command paths"
 grep -Fq 'Rebase only the feature branch onto the target branch' "$PROF_A/AGENTS.md" || fail "generated instructions omit feature rebasing"
 grep -Fq 'Run the task checks and repository verification gates on the rebased feature branch' "$PROF_A/AGENTS.md" || fail "generated instructions omit post-rebase checks"
@@ -302,6 +304,7 @@ grep -Fq 'git merge --ff-only <feature-branch>' "$PROF_A/AGENTS.md" || fail "gen
 grep -Fq 'leave the worktree and branch intact' "$PROF_A/AGENTS.md" || fail "generated instructions omit active worktree protection"
 grep -Fq 'git branch -d <feature-branch>' "$PROF_A/AGENTS.md" || fail "generated instructions omit safe branch cleanup"
 grep -Fq 'include_copilot_coauthor = true' "$PROF_A/.github/harness.toml" || fail "Profile A should render the enabled co-author setting"
+grep -Fq 'include_agent_coauthors = true' "$PROF_A/.github/harness.toml" || fail "Profile A should render the enabled agent co-author setting"
 grep -Fq 'Never change paths to bypass an approval or access restriction' "$PROF_A/AGENTS.md" || fail "generated instructions omit permission boundaries"
 if grep -q 'Learning Workflow' "$PROF_A/AGENTS.md"; then fail "standard workflow contains tutor instructions"; fi
 grep -q '^@AGENTS.md$' "$PROF_A/CLAUDE.md" || fail "CLAUDE.md must import AGENTS.md"
@@ -415,31 +418,40 @@ grep -q "data:image/png;base64," "$TMP_ROOT/bench.html" || fail "POSIX UI bench 
 printf -- '---\r\nid: T-002\r\ntitle: Compose Card\r\npriority: P0\r\nstatus: in_progress\r\ndepends_on: [T-001]\r\nupdated: 2026-11-28\r\nsummary: Test POSIX pre-commit\r\n---\r\n' > "$PROF_A/docs/tasks/T-002.md"
 AT_SIGN="$(printf '\100')"
 COPILOT_TRAILER="Co-authored-by: Copilot <223556219+Copilot${AT_SIGN}users.noreply.github.com>"
+CLAUDE_TRAILER="Co-Authored-By: Claude Model 1.2 <noreply${AT_SIGN}anthropic.com>"
+CODEX_TRAILER="Co-authored-by: Codex <noreply${AT_SIGN}openai.com>"
 OTHER_TRAILER="Co-authored-by: Other Person <other${AT_SIGN}example.invalid>"
 git -C "$PROF_A" add .
-git -C "$PROF_A" commit -q -m "feat: add T-002" -m "$COPILOT_TRAILER"
+git -C "$PROF_A" commit -q -m "feat: add T-002" -m "$COPILOT_TRAILER" -m "$CLAUDE_TRAILER"
 ENABLED_COMMIT_MSG="$(git -C "$PROF_A" log -1 --format=%B)"
 printf '%s\n' "$ENABLED_COMMIT_MSG" | grep -Fq "$COPILOT_TRAILER" || fail "commit-msg hook removed the Copilot trailer when enabled"
+printf '%s\n' "$ENABLED_COMMIT_MSG" | grep -Fq "$CLAUDE_TRAILER" || fail "commit-msg hook removed the Claude trailer when enabled"
 grep -q '\[`T-002`\](./tasks/T-002.md)' "$PROF_A/docs/roadmap.md" || fail "POSIX pre-commit did not sync T-002"
 if LC_ALL=C grep -q "$(printf '\r')" "$PROF_A/docs/tasks/T-002.md"; then
   fail "POSIX pre-commit left CR bytes in T-002.md"
 fi
 
 awk '
-  $0 == "include_copilot_coauthor = true" { print "include_copilot_coauthor = false"; found = 1; next }
+  $0 == "include_copilot_coauthor = true" { print "include_copilot_coauthor = false"; found++; next }
+  $0 == "include_agent_coauthors = true" { print "include_agent_coauthors = false"; found++; next }
   { print }
-  END { if (!found) exit 1 }
-' "$PROF_A/.github/harness.toml" > "$TMP_ROOT/harness.toml" || fail "could not disable the co-author setting for the hook test"
+  END { if (found != 2) exit 1 }
+' "$PROF_A/.github/harness.toml" > "$TMP_ROOT/harness.toml" || fail "could not disable the co-author settings for the hook test"
 mv "$TMP_ROOT/harness.toml" "$PROF_A/.github/harness.toml"
 printf 'commit-msg hook test\n' > "$PROF_A/docs/commit-msg-hook-test.txt"
 git -C "$PROF_A" add .github/harness.toml docs/commit-msg-hook-test.txt
 git -C "$PROF_A" commit -q \
-  -m "test: strip disabled Copilot trailer" \
+  -m "test: strip disabled agent trailers" \
   -m "$COPILOT_TRAILER" \
+  -m "$CLAUDE_TRAILER" \
+  -m "$CODEX_TRAILER" \
   -m "$OTHER_TRAILER"
 DISABLED_COMMIT_MSG="$(git -C "$PROF_A" log -1 --format=%B)"
 if printf '%s\n' "$DISABLED_COMMIT_MSG" | grep -Fq "$COPILOT_TRAILER"; then
   fail "commit-msg hook kept the Copilot trailer when disabled"
+fi
+if printf '%s\n' "$DISABLED_COMMIT_MSG" | grep -Fq -e "$CLAUDE_TRAILER" -e "$CODEX_TRAILER"; then
+  fail "commit-msg hook kept an agent trailer when disabled"
 fi
 printf '%s\n' "$DISABLED_COMMIT_MSG" | grep -Fq "$OTHER_TRAILER" || fail "commit-msg hook removed a different co-author trailer"
 
@@ -491,6 +503,7 @@ git -C "$PROF_B" config user.email "e2e@example.invalid"
 [ ! -e "$PROF_B/.codex/hooks.json" ] || fail "default non-Codex profile unexpectedly generated Codex hooks"
 [ ! -e "$PROF_B/.agents/skills" ] || fail "default non-Codex profile unexpectedly generated Codex skills"
 grep -Fq 'include_copilot_coauthor = false' "$PROF_B/.github/harness.toml" || fail "Profile B should default the co-author setting to disabled"
+grep -Fq 'include_agent_coauthors = false' "$PROF_B/.github/harness.toml" || fail "Profile B should default the agent co-author setting to disabled"
 [ -f "$PROF_B/.github/instructions/documentation.instructions.md" ] || fail "Profile B missing English documentation guidance"
 grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_B/AGENTS.md" || fail "Profile B missing chat readability guidance"
 grep -Fq 'Explain unfamiliar terms and acronyms on first use' "$PROF_B/.github/instructions/documentation.instructions.md" || fail "Profile B missing English documentation readability guidance"

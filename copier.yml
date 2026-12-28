@@ -108,6 +108,11 @@ include_copilot_coauthor:
   help: Include a Copilot co-author trailer in future agent-created commits.
   default: false
 
+include_agent_coauthors:
+  type: bool
+  help: Keep the default co-author trailers of Claude Code, Codex, Cursor, and Aider in new commits.
+  default: false
+
 stack_kotlin:
   type: str
   help: Kotlin capability pack variant.
