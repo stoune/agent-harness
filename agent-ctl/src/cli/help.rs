@@ -8,6 +8,7 @@ USAGE:
 
 GROUPS:
   plan     Create and coordinate roadmap tasks.
+  board    Read all task cards and claims in this clone.
   decision Manage decision journals.
   workflow Validate definitions and execute declared state transitions.
   hook     Run IDE and Git guardrail hooks.
@@ -50,6 +51,16 @@ MIGRATION AND RECOVERY:
   Old binaries ignore refs; never run them alongside this CLI.
   For a corrupt ref, inspect its exact name and OID before recovery. Delete
   only that ref with its expected old OID; do not remove unknown state blindly.
+",
+        ),
+        "board" => Some(
+            "\
+USAGE: agent-ctl board <COMMAND> [OPTIONS]
+
+COMMANDS:
+  snapshot  Print all task cards of this clone as one JSON document.
+
+Run `agent-ctl board <COMMAND> --help` for details.
 ",
         ),
         "decision" => Some(
@@ -174,6 +185,13 @@ USAGE: agent-ctl plan sync [--check] [--from-index]
 Regenerate roadmap tables from task cards. --check reports differences instead
 of writing. --from-index uses staged cards and updates the index when needed;
 it can also update the worktree roadmap. The pre-commit hook uses this mode.
+"),
+        ("board", "snapshot") => Some("\
+USAGE: agent-ctl board snapshot --json
+
+Print one JSON snapshot of the task cards from every worktree of this local
+clone, together with live claims from Git refs. --json is required. The
+command does not write anything. Read errors are listed in diagnostics.
 "),
         ("workflow", "validate") => Some("\
 USAGE: agent-ctl workflow validate <FILE>

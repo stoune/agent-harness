@@ -453,6 +453,7 @@ fn assert_help_contract(dir: &Path) {
     assert_root_help_is_navigational(dir, "--help");
 
     let group_cases: &[(&[&str], &[&str])] = &[
+        (&["board"], &["board", "snapshot"]),
         (
             &["plan"],
             &[
@@ -479,6 +480,7 @@ fn assert_help_contract(dir: &Path) {
         (&["stitch"], &["stitch", "extract", "validate-svg"]),
     ];
     let command_cases: &[(&[&str], &[&str])] = &[
+        (&["board", "snapshot"], &["board", "snapshot", "--json"]),
         (&["plan", "new"], &["plan", "new", "--priority"]),
         (&["plan", "status"], &["plan", "status", "--ready"]),
         (&["plan", "claim"], &["plan", "claim", "--ttl-minutes"]),
@@ -2645,4 +2647,365 @@ fn reference_structure(text: &str) -> Vec<&'static str> {
         }
     }
     structure
+}
+
+/// A linked worktree that is removed even when a test fails.
+struct LinkedWorktree {
+    path: PathBuf,
+}
+
+impl LinkedWorktree {
+    fn add(repo: &TempRepo, branch: &str) -> Self {
+        let path = repo.path.with_file_name(format!(
+            "{}-{branch}",
+            repo.path.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        run_git(
+            &repo.path,
+            &["worktree", "add", "-b", branch, path.to_str().unwrap()],
+        );
+        Self { path }
+    }
+}
+
+impl Drop for LinkedWorktree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn write_board_card(root: &Path, tasks_dir: &str, id: &str, status: &str, extra: &str) {
+    let dir = root.join(tasks_dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join(format!("{id}.md")),
+        format!(
+            "---\nid: {id}\ntitle: Card {id}\npriority: P1\nstatus: {status}\n{extra}updated: 2026-12-10\nsummary: Board fixture\n---\n"
+        ),
+    )
+    .unwrap();
+}
+
+fn commit_all(root: &Path) {
+    run_git(root, &["add", "-A"]);
+    run_git(root, &["commit", "--allow-empty", "-m", "fixture"]);
+}
+
+fn board_snapshot(dir: &Path) -> (serde_json::Value, String) {
+    let (code, stdout, stderr) = run_ctl(dir, &["board", "snapshot", "--json"], None);
+    assert_eq!(code, 0, "stdout={stdout} stderr={stderr}");
+    let value = serde_json::from_str(&stdout).expect("board snapshot is JSON");
+    (value, stdout)
+}
+
+fn board_card<'a>(snapshot: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+    snapshot["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["id"] == id)
+        .unwrap_or_else(|| panic!("card {id} is missing: {snapshot:#}"))
+}
+
+fn board_codes(snapshot: &serde_json::Value) -> Vec<&str> {
+    snapshot["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap())
+        .collect()
+}
+
+fn assert_no_path(stdout: &str, root: &Path) {
+    let native = root.to_string_lossy().to_lowercase();
+    let forward = native.replace('\\', "/");
+    let escaped = native.replace('\\', "\\\\");
+    let stdout = stdout.to_lowercase();
+    for form in [native, forward, escaped] {
+        assert!(!stdout.contains(&form), "absolute path {form} in {stdout}");
+    }
+}
+
+#[test]
+fn board_snapshot_reads_default_plan_and_rejects_bad_arguments() {
+    let repo = TempRepo::new("board-default");
+    write_board_card(&repo.path, "docs/tasks", "T-1", "ready", "");
+    write_board_card(
+        &repo.path,
+        "docs/tasks",
+        "T-2",
+        "ready",
+        "depends_on: [T-1, T-OLD, T-GONE]\n",
+    );
+    write_archive_card(&repo, "T-OLD", None);
+    commit_all(&repo.path);
+
+    let (snapshot, _) = board_snapshot(&repo.path);
+    assert_eq!(snapshot["version"], 1);
+    assert_eq!(snapshot["complete"], true);
+    assert_eq!(snapshot["selectedWorktree"], "feat/test");
+    let first = board_card(&snapshot, "T-1");
+    assert_eq!(first["column"], "next");
+    assert_eq!(first["path"], "docs/tasks/T-1.md");
+    let bytes = fs::read(repo.path.join("docs/tasks/T-1.md")).unwrap();
+    assert_eq!(first["revision"], format!("{:x}", Sha256::digest(&bytes)));
+    assert!(first["state"].is_null() && first["claim"].is_null());
+    let second = board_card(&snapshot, "T-2");
+    assert_eq!(second["column"], "backlog");
+    let blockers = second["blockers"].as_array().unwrap();
+    assert!(blockers.contains(&serde_json::json!({"id": "T-1", "reason": "open"})));
+    assert!(blockers.contains(&serde_json::json!({"id": "T-GONE", "reason": "missing"})));
+    assert!(board_codes(&snapshot).contains(&"dependency_missing"));
+
+    for args in [
+        &["board", "snapshot"][..],
+        &["board", "snapshot", "--json", "--extra"],
+        &["board", "unknown"],
+    ] {
+        let (code, stdout, stderr) = run_ctl(&repo.path, args, None);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(stdout.is_empty() && !stderr.is_empty());
+    }
+
+    let outside = std::env::temp_dir().join(format!(
+        "agent-ctl-board-outside-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&outside).unwrap();
+    let (code, stdout, stderr) = run_ctl(&outside, &["board", "snapshot", "--json"], None);
+    fs::remove_dir_all(&outside).unwrap();
+    assert_eq!(code, 1, "stdout={stdout} stderr={stderr}");
+    assert!(stdout.is_empty() && !stderr.is_empty());
+}
+
+#[test]
+fn board_snapshot_handles_named_plans_invalid_cards_and_empty_repositories() {
+    let empty = TempRepo::new("board-empty");
+    let (snapshot, _) = board_snapshot(&empty.path);
+    assert_eq!(snapshot["cards"], serde_json::json!([]));
+    assert_eq!(snapshot["complete"], true);
+
+    let repo = TempRepo::new("board-plans");
+    fs::create_dir_all(repo.path.join(".github")).unwrap();
+    fs::write(
+        repo.path.join(".github/harness.toml"),
+        "[plans.app]\nindex = \"plans/app.md\"\ntasks_dir = \"plans/app\"\n[plans.infra]\nindex = \"plans/infra.md\"\ntasks_dir = \"plans/infra\"\n",
+    )
+    .unwrap();
+    write_board_card(&repo.path, "plans/app", "APP-1", "proposed", "");
+    write_board_card(&repo.path, "plans/infra", "INF-1", "done", "");
+    write_board_card(&repo.path, "plans/infra", "INF-BAD", "unknown-state", "");
+    commit_all(&repo.path);
+
+    let (snapshot, stdout) = board_snapshot(&repo.path);
+    assert_eq!(snapshot["complete"], false);
+    assert_eq!(snapshot["cards"].as_array().unwrap().len(), 2);
+    assert_eq!(board_card(&snapshot, "APP-1")["plan"], "app");
+    assert_eq!(board_card(&snapshot, "INF-1")["column"], "done");
+    let diagnostic = &snapshot["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "card_invalid");
+    assert_eq!(diagnostic["task"], "INF-BAD");
+    let message = diagnostic["message"].as_str().unwrap().replace('\\', "/");
+    assert!(message.starts_with("plans/infra/INF-BAD.md:"), "{message}");
+    assert_no_path(&stdout, &repo.path);
+}
+
+#[test]
+fn board_snapshot_merges_worktrees_and_claims_without_writing() {
+    let repo = TempRepo::new("board-trees");
+    for (id, status) in [
+        ("T-STALE", "ready"),
+        ("T-EDIT", "ready"),
+        ("T-OWNED", "ready"),
+        ("T-ASK", "in_progress"),
+        ("T-EXPIRED", "ready"),
+        ("T-LATE", "ready"),
+        ("T-ARCH", "ready"),
+    ] {
+        write_board_card(&repo.path, "docs/tasks", id, status, "");
+    }
+    fs::write(repo.path.join("docs/tasks/T-BROKEN.md"), "broken\n").unwrap();
+    commit_all(&repo.path);
+    let old = LinkedWorktree::add(&repo, "old");
+    let work = LinkedWorktree::add(&repo, "work");
+    let gone = LinkedWorktree::add(&repo, "gone");
+
+    // The selected branch moves on; `old` keeps the previous copies.
+    fs::remove_file(repo.path.join("docs/tasks/T-BROKEN.md")).unwrap();
+    fs::remove_file(repo.path.join("docs/tasks/T-ARCH.md")).unwrap();
+    write_archive_card(&repo, "T-ARCH", None);
+    write_board_card(&repo.path, "docs/tasks", "T-STALE", "proposed", "");
+    write_board_card(&repo.path, "docs/tasks", "T-LATE", "done", "");
+    commit_all(&repo.path);
+
+    write_board_card(&work.path, "docs/tasks", "T-EDIT", "in_progress", "");
+    write_board_card(&work.path, "docs/tasks", "T-NEW", "ready", "");
+    write_board_card(&work.path, "docs/tasks", "T-ASK", "done", "");
+    fs::remove_dir_all(&gone.path).unwrap();
+
+    for (dir, id) in [
+        (&old.path, "T-OWNED"),
+        (&work.path, "T-EXPIRED"),
+        (&old.path, "T-LATE"),
+        (&old.path, "T-ARCH"),
+        (&old.path, "T-NOCARD"),
+    ] {
+        // --force skips loading the old broken card that `old` still has.
+        let (code, stdout, stderr) = run_ctl(dir, &["plan", "claim", id, "--force"], None);
+        assert_eq!(code, 0, "stdout={stdout} stderr={stderr}");
+    }
+    write_board_card(&work.path, "docs/tasks", "T-OWNED", "done", "");
+    let (code, _, stderr) = run_ctl(
+        &repo.path,
+        &[
+            "plan",
+            "claim",
+            "T-ASK",
+            "--status",
+            "blocked",
+            "--note",
+            "Which color?",
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "{stderr}");
+    // Rewrite the expiry of some claims so that it is in the past.
+    for id in ["T-EXPIRED", "T-LATE", "T-ARCH"] {
+        let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
+        let reference = format!("refs/agent-ctl/claims/v1/{hex}");
+        let blob = run_git_with_input(&repo.path, &["cat-file", "blob", &reference], b"");
+        let mut record: serde_json::Value = serde_json::from_str(&blob).unwrap();
+        record["entry"]["expiresAtUtc"] = "2020-01-01T00:00:00Z".into();
+        let oid = git_blob_oid(&repo.path, record.to_string().as_bytes());
+        run_git(&repo.path, &["update-ref", &reference, &oid]);
+    }
+
+    // Same content with a new timestamp would make `git diff` refresh the index.
+    for root in [&repo.path, &old.path, &work.path] {
+        let card = root.join("docs/tasks/T-EDIT.md");
+        let bytes = fs::read(&card).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&card, bytes).unwrap();
+    }
+    let trees = || [&repo.path, &old.path, &work.path].map(|root| snapshot_tree(root));
+    let before = trees();
+    let (snapshot, stdout) = board_snapshot(&repo.path);
+    assert_eq!(trees(), before, "board snapshot must not write");
+
+    assert_eq!(snapshot["complete"], true, "{snapshot:#}");
+    let stale = board_card(&snapshot, "T-STALE");
+    assert_eq!(
+        (&stale["status"], &stale["worktree"]),
+        (&"proposed".into(), &"feat/test".into())
+    );
+    let edit = board_card(&snapshot, "T-EDIT");
+    assert_eq!(edit["worktree"], "work");
+    assert_eq!(edit["column"], "in_progress");
+    assert_eq!(edit["unclaimed"], true);
+    assert_eq!(board_card(&snapshot, "T-NEW")["worktree"], "work");
+    let owned = board_card(&snapshot, "T-OWNED");
+    assert_eq!(
+        (&owned["status"], &owned["worktree"]),
+        (&"ready".into(), &"old".into())
+    );
+    assert_eq!(owned["claim"]["worktree"], "old");
+    assert_eq!(owned["column"], "in_progress");
+    assert_eq!(owned["unclaimed"], false);
+    let ask = board_card(&snapshot, "T-ASK");
+    // The claim owner copy wins over the further `done` copy in `work`.
+    assert_eq!(ask["worktree"], "feat/test");
+    assert_eq!(
+        ask["attention"],
+        serde_json::json!({"reason": "question", "message": "Which color?"})
+    );
+    let expired = board_card(&snapshot, "T-EXPIRED");
+    assert_eq!(expired["column"], "needs_you");
+    assert_eq!(expired["attention"]["reason"], "claim_expired");
+    assert_eq!(expired["claim"]["expired"], true);
+    // An expired claim in an old worktree must not hide finished work.
+    assert_eq!(board_card(&snapshot, "T-LATE")["column"], "done");
+    let cards = snapshot["cards"].as_array().unwrap();
+    assert!(!cards.iter().any(|card| card["id"] == "T-ARCH"));
+    assert!(snapshot["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "claim_without_card" && d["task"] == "T-NOCARD"));
+    let codes = board_codes(&snapshot);
+    assert!(codes.contains(&"card_differs"));
+    assert!(codes.contains(&"worktree_unavailable"));
+    assert!(snapshot["worktrees"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!({"label": "gone", "selected": false, "available": false})));
+    for root in [&repo.path, &old.path, &work.path, &gone.path] {
+        assert_no_path(&stdout, root);
+    }
+
+    // Seen from a linked worktree, that worktree is the selected one.
+    let (from_work, _) = board_snapshot(&work.path);
+    assert_eq!(from_work["selectedWorktree"], "work");
+    assert_eq!(board_card(&from_work, "T-NEW")["column"], "next");
+}
+
+#[test]
+fn board_snapshot_reports_unreadable_claims_and_worktree_problems() {
+    let repo = TempRepo::new("board-errors");
+    for id in ["T-1", "T-2", "T-3"] {
+        write_board_card(&repo.path, "docs/tasks", id, "ready", "");
+    }
+    commit_all(&repo.path);
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-2"], None);
+    assert_eq!(code, 0, "{stderr}");
+    let config = LinkedWorktree::add(&repo, "badconfig");
+    let orphan = LinkedWorktree::add(&repo, "orphan");
+    fs::create_dir_all(config.path.join(".github")).unwrap();
+    fs::write(config.path.join(".github/harness.toml"), "not = [toml\n").unwrap();
+    // Replace the history of `orphan` with a root commit that shares no base.
+    let tree = run_git_with_input(&orphan.path, &["write-tree"], b"");
+    let root = run_git_with_input(
+        &orphan.path,
+        &["commit-tree", tree.trim(), "-m", "unrelated"],
+        b"",
+    );
+    run_git(&orphan.path, &["reset", "--soft", root.trim()]);
+    let oid = git_blob_oid(&repo.path, b"not a claim");
+    run_git(
+        &repo.path,
+        &["update-ref", "refs/agent-ctl/claims/v1/542d31", &oid],
+    );
+
+    let (snapshot, stdout) = board_snapshot(&repo.path);
+    assert_eq!(snapshot["complete"], false);
+    let codes = board_codes(&snapshot);
+    for code in ["claim_unreadable", "config_invalid", "no_merge_base"] {
+        assert!(codes.contains(&code), "{code}: {snapshot:#}");
+    }
+    let card = board_card(&snapshot, "T-1");
+    assert_eq!(card["worktree"], "feat/test");
+    assert!(card["claim"].is_null());
+    assert_eq!(card["attention"]["reason"], "claim_unreadable");
+    // Only the broken claim is lost; its diagnostic names the task and the ref.
+    assert_eq!(board_card(&snapshot, "T-2")["column"], "in_progress");
+    assert_eq!(board_card(&snapshot, "T-3")["column"], "next");
+    let broken = snapshot["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "claim_unreadable")
+        .unwrap();
+    assert_eq!(broken["task"], "T-1");
+    assert!(broken["message"]
+        .as_str()
+        .unwrap()
+        .contains("refs/agent-ctl/claims/v1/542d31"));
+    // Commands that change claims still stop on a broken one.
+    let (code, _, stderr) = run_ctl(&repo.path, &["plan", "claim", "T-3"], None);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("T-1"), "{stderr}");
+    for root in [&repo.path, &config.path, &orphan.path] {
+        assert_no_path(&stdout, root);
+    }
 }

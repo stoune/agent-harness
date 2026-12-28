@@ -1,3 +1,4 @@
+use crate::board;
 use crate::config::HarnessConfig;
 use crate::decisions;
 use crate::git;
@@ -96,6 +97,7 @@ where
             0
         }
         "plan" => dispatch_plan(&args[2..]),
+        "board" => dispatch_board(&args[2..]),
         "decision" => dispatch_decision(&args[2..]),
         "workflow" => match workflow::run(&args[2..]) {
             Ok(()) => 0,
@@ -111,6 +113,45 @@ where
         unknown => {
             eprintln!("ERROR: unknown command {unknown:?}.\n\n{HELP_TEXT}");
             2
+        }
+    }
+}
+
+fn dispatch_board(args: &[String]) -> i32 {
+    if args.first().map(String::as_str) != Some("snapshot") {
+        eprintln!("ERROR: unknown `board` subcommand; usage: agent-ctl board snapshot --json");
+        return 2;
+    }
+    let mut json = false;
+    for arg in &args[1..] {
+        if arg != "--json" {
+            eprintln!("ERROR: unknown argument for `board snapshot`: {arg:?}");
+            return 2;
+        }
+        json = true;
+    }
+    if !json {
+        eprintln!("ERROR: `agent-ctl board snapshot` requires `--json`.");
+        return 2;
+    }
+    let cwd = match env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => {
+            eprintln!("ERROR: cannot determine current directory: {error}");
+            return 1;
+        }
+    };
+    let result = board::snapshot::build(&git::resolve_repo_root(&cwd)).and_then(|snapshot| {
+        serde_json::to_string_pretty(&snapshot).map_err(|error| format!("JSON error: {error}"))
+    });
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            0
+        }
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            1
         }
     }
 }

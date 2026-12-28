@@ -9,7 +9,6 @@
 |---|---|---|---|---|
 | [`T-020`](./tasks/T-020.md) | `P0` | `blocked` (2026-12-10) | — | **Verify Windows client compatibility contract** — Verify Windows client compatibility contract |
 | [`T-029`](./tasks/T-029.md) | `P1` | `ready` (2026-12-20) | — | **Reserve task IDs across linked worktrees** — Reserve task IDs across linked worktrees |
-| [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `ready` (2026-12-28) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Collect cards from every worktree and live claims into one board snapshot. |
 | [`T-WF-16`](./tasks/T-WF-16.md) | `P1` | `ready` (2026-12-28) | — | **Record the agent in claims and enable claims for Codex** — Keep claims in Git refs, store the agent name and make claims work from Codex. |
 | [`T-WF-06`](./tasks/T-WF-06.md) | `P1` | `proposed` (2026-12-17) | `T-WF-02`, `T-WF-04`, `T-WF-15` | **Plan and preview workflow migrations** — Preview a deterministic migration before any project write. |
 | [`T-WF-08`](./tasks/T-WF-08.md) | `P1` | `proposed` (2026-12-15) | `T-WF-06`, `T-WF-07` | **Apply confirmed workflow migrations** — Apply only the exact migration the user confirmed. |
@@ -20,6 +19,7 @@
 | [`T-WF-14`](./tasks/T-WF-14.md) | `P1` | `proposed` (2026-12-28) | `T-WF-12`, `T-WF-13` | **Verify upgrades and mixed version rejection** — Gate the later 2.x release with workflow templates, migration and board writes. |
 | [`T-WF-17`](./tasks/T-WF-17.md) | `P1` | `proposed` (2026-12-28) | `T-WF-11` | **Group tasks by change and track PRD state** — Link tasks to a finite change and keep feature PRDs permanent. |
 | [`T-WF-18`](./tasks/T-WF-18.md) | `P1` | `proposed` (2026-12-28) | `T-WF-17` | **Accept and archive finished tasks from the CLI** — Let the user accept a result and move finished cards out of the active folder. |
+| [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `local_accepted` (2026-12-28) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Collect cards from every worktree and live claims into one board snapshot. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |

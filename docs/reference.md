@@ -148,13 +148,14 @@ Use this table to find a command group. Command names, flags, and output are Eng
 | Group | Purpose | Main commands | Details |
 |---|---|---|---|
 | `plan` | Task cards, ready tasks, claims | `new`, `status`, `claim`, `progress`, `release`, `validate`, `sync` | [plan](#agent-ctl-plan-examples) |
+| `board` | Snapshot of all cards and claims | `snapshot --json` | [board](#agent-ctl-board-examples) |
 | `decision` | Decision journal | `validate`, `add`, `migrate plan`, `migrate preview`, `migrate apply` | [decision](#decision-journal-decision) |
 | `hook`, `privacy`, `lesson` | Guardrails, privacy scan, lessons | `privacy scan --staged`, `lesson add` | [hook, privacy, and lesson](#agent-ctl-hook-privacy-lesson-examples) |
 | `stitch` | Stitch mockup and UI utilities | see the group | [stitch](#agent-ctl-stitch-examples) |
 
 ### Navigational Help
 
-The root `agent-ctl --help` shows the available command groups: `plan`, `decision`, `hook`, `privacy`, `lesson`, and `stitch`. Use `-h` or `--help` at the root, after a group, or after a subcommand to display its help.
+The root `agent-ctl --help` shows the available command groups: `plan`, `board`, `decision`, `hook`, `privacy`, `lesson`, and `stitch`. Use `-h` or `--help` at the root, after a group, or after a subcommand to display its help.
 
 ```text
 agent-ctl --help
@@ -242,6 +243,25 @@ instance path:
 Change a transition target to an undefined ID in a copy of a definition to
 see a validation error. Try a valid but undeclared transition on an instance
 to see it rejected without changing the state.
+
+<a id="agent-ctl-board-examples"></a>
+### Board snapshot (`board`)
+
+```text
+agent-ctl board snapshot --json
+```
+
+The command prints one JSON document with all task cards and claims. It writes nothing, including the Git index. `--json` is required. The document has `version: 1`.
+
+- Each card has one column: `done`, `needs_you`, `in_progress`, `next`, or `backlog`.
+- `needs_you` has a reason: `accept`, `question`, `blocked`, `claim_expired`, or `claim_unreadable`.
+- A claim that cannot be read does not hide the others. The `claim_unreadable` diagnostic names its task and Git ref.
+- `in_progress` with `unclaimed: true` means the card says work is in progress, but no active claim exists.
+- `next` is a `ready` card without blockers. A missing dependency is a blocker.
+- All cards of the current worktree count. A card from another worktree counts only if it changed there since the merge base with the current branch.
+- The worktree that owns an active claim provides the card. Without an active claim, the most advanced status wins. The `card_differs` diagnostic reports different statuses.
+- `diagnostics` lists problems. `complete: false` means some data could not be read.
+- The snapshot covers one local clone and its worktrees. It does not see other clones or cloud copies.
 
 ### Decision Journal (`decision`)
 

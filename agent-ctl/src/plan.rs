@@ -354,15 +354,49 @@ fn build_card(
     })
 }
 
+pub(crate) fn compare_cards(a: &TaskCard, b: &TaskCard) -> std::cmp::Ordering {
+    let pa = priority_rank(&a.priority).unwrap_or(99);
+    let pb = priority_rank(&b.priority).unwrap_or(99);
+    pa.cmp(&pb)
+        .then_with(|| status_rank(&a.status).cmp(&status_rank(&b.status)))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
 fn sort_cards(mut cards: Vec<TaskCard>) -> Vec<TaskCard> {
-    cards.sort_by(|a, b| {
-        let pa = priority_rank(&a.priority).unwrap_or(99);
-        let pb = priority_rank(&b.priority).unwrap_or(99);
-        pa.cmp(&pb)
-            .then_with(|| status_rank(&a.status).cmp(&status_rank(&b.status)))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    cards.sort_by(compare_cards);
     cards
+}
+
+fn list_card_files(tasks_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut md_files: Vec<PathBuf> = fs::read_dir(tasks_dir)
+        .map_err(|e| format!("failed to read {}: {e}", tasks_dir.display()))?
+        .filter_map(|res| res.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+                && !p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("README.md"))
+        })
+        .collect();
+    md_files.sort();
+    Ok(md_files)
+}
+
+/// Returns the card together with the file text it was parsed from.
+fn load_card_file(
+    md_file: &Path,
+    plan: &str,
+    seen_ids: &mut BTreeMap<String, PathBuf>,
+) -> Result<(TaskCard, String), String> {
+    let text = fs::read_to_string(md_file)
+        .map_err(|e| format!("failed to read {}: {e}", md_file.display()))?;
+    let fm = parse_frontmatter_text(&text, &md_file.display().to_string())?;
+    let card = build_card(fm, md_file, plan, seen_ids)?;
+    Ok((card, text))
 }
 
 pub fn load_tasks_from_disk(plans: &[ResolvedPlan]) -> Result<Vec<TaskCard>, String> {
@@ -372,29 +406,53 @@ pub fn load_tasks_from_disk(plans: &[ResolvedPlan]) -> Result<Vec<TaskCard>, Str
         if !plan.tasks_dir.is_dir() {
             continue;
         }
-        let mut md_files: Vec<PathBuf> = fs::read_dir(&plan.tasks_dir)
-            .map_err(|e| format!("failed to read {}: {e}", plan.tasks_dir.display()))?
-            .filter_map(|res| res.ok().map(|e| e.path()))
-            .filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-                    && !p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.eq_ignore_ascii_case("README.md"))
-            })
-            .collect();
-        md_files.sort();
-        for md_file in md_files {
-            let text = fs::read_to_string(&md_file)
-                .map_err(|e| format!("failed to read {}: {e}", md_file.display()))?;
-            let fm = parse_frontmatter_text(&text, &md_file.display().to_string())?;
-            cards.push(build_card(fm, &md_file, &plan.name, &mut seen_ids)?);
+        for md_file in list_card_files(&plan.tasks_dir)? {
+            cards.push(load_card_file(&md_file, &plan.name, &mut seen_ids)?.0);
         }
     }
     Ok(sort_cards(cards))
+}
+
+/// A card file, or a tasks directory, that could not be loaded.
+#[derive(Debug, Clone)]
+pub(crate) struct CardLoadError {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+/// Like `load_tasks_from_disk`, but one bad file does not hide the rest.
+/// Each card comes with the text it was parsed from.
+pub(crate) fn load_tasks_tolerant(
+    plans: &[ResolvedPlan],
+) -> (Vec<(TaskCard, String)>, Vec<CardLoadError>) {
+    let mut cards = Vec::new();
+    let mut errors = Vec::new();
+    let mut seen_ids = BTreeMap::new();
+    for plan in plans {
+        if !plan.tasks_dir.is_dir() {
+            continue;
+        }
+        let md_files = match list_card_files(&plan.tasks_dir) {
+            Ok(files) => files,
+            Err(message) => {
+                errors.push(CardLoadError {
+                    path: plan.tasks_dir.clone(),
+                    message,
+                });
+                continue;
+            }
+        };
+        for md_file in md_files {
+            match load_card_file(&md_file, &plan.name, &mut seen_ids) {
+                Ok(card) => cards.push(card),
+                Err(message) => errors.push(CardLoadError {
+                    path: md_file,
+                    message,
+                }),
+            }
+        }
+    }
+    (cards, errors)
 }
 
 pub fn load_archived_tasks(repo_root: &Path) -> Result<Vec<TaskCard>, String> {
@@ -872,6 +930,19 @@ fn validate_claim_record(record: &ClaimRecord, expected_task_id: &str) -> Result
 }
 
 fn load_claim_records(repo_root: &Path) -> Result<BTreeMap<String, ClaimSnapshot>, String> {
+    let mut claims = BTreeMap::new();
+    for (reference, oid) in list_claim_refs(repo_root)? {
+        let task_id = task_id_from_ref(&reference)?;
+        let snapshot = read_claim_record(repo_root, &task_id, &oid)?;
+        if claims.insert(task_id.clone(), snapshot).is_some() {
+            return Err(format!("duplicate Git claim refs for task {task_id}"));
+        }
+    }
+    Ok(claims)
+}
+
+/// Reference name and object ID of every claim.
+fn list_claim_refs(repo_root: &Path) -> Result<Vec<(String, String)>, String> {
     ensure_legacy_claims_absent(repo_root)?;
     let refs = git::run_git(
         repo_root,
@@ -881,34 +952,28 @@ fn load_claim_records(repo_root: &Path) -> Result<BTreeMap<String, ClaimSnapshot
             CLAIM_REF_ROOT,
         ],
     )?;
-    let mut claims = BTreeMap::new();
-    for line in refs.lines() {
-        let (reference, oid) = line
-            .split_once('\0')
-            .ok_or_else(|| format!("malformed output while listing claim refs: {line:?}"))?;
-        let task_id = task_id_from_ref(reference)?;
-        let bytes = git::run_git_bytes(repo_root, &["cat-file", "blob", oid])?;
-        if bytes.len() > 64 * 1024 {
-            return Err(format!("claim for {task_id} exceeds the 64 KiB size limit"));
-        }
-        let record: ClaimRecord = serde_json::from_slice(&bytes).map_err(|error| {
-            format!("claim for {task_id} has invalid or incompatible JSON: {error}")
-        })?;
-        validate_claim_record(&record, &task_id)?;
-        if claims
-            .insert(
-                task_id.clone(),
-                ClaimSnapshot {
-                    oid: oid.to_string(),
-                    record,
-                },
-            )
-            .is_some()
-        {
-            return Err(format!("duplicate Git claim refs for task {task_id}"));
-        }
+    refs.lines()
+        .map(|line| {
+            line.split_once('\0')
+                .map(|(reference, oid)| (reference.to_string(), oid.to_string()))
+                .ok_or_else(|| format!("malformed output while listing claim refs: {line:?}"))
+        })
+        .collect()
+}
+
+fn read_claim_record(repo_root: &Path, task_id: &str, oid: &str) -> Result<ClaimSnapshot, String> {
+    let bytes = git::run_git_bytes(repo_root, &["cat-file", "blob", oid])?;
+    if bytes.len() > 64 * 1024 {
+        return Err(format!("claim for {task_id} exceeds the 64 KiB size limit"));
     }
-    Ok(claims)
+    let record: ClaimRecord = serde_json::from_slice(&bytes).map_err(|error| {
+        format!("claim for {task_id} has invalid or incompatible JSON: {error}")
+    })?;
+    validate_claim_record(&record, task_id)?;
+    Ok(ClaimSnapshot {
+        oid: oid.to_string(),
+        record,
+    })
 }
 
 fn active_claims(
@@ -929,6 +994,57 @@ pub fn load_active_claims(repo_root: &Path) -> Result<BTreeMap<String, ClaimEntr
         load_claim_records(repo_root)?,
         time_util::now_epoch_secs(),
     ))
+}
+
+/// A claim ref that could not be read. `task_id` is known when the name is valid.
+#[derive(Debug, Clone)]
+pub(crate) struct ClaimLoadError {
+    pub reference: String,
+    pub task_id: Option<String>,
+    pub message: String,
+}
+
+/// All claim entries, including expired ones. One bad ref does not hide the rest.
+pub(crate) fn load_claims_tolerant(
+    repo_root: &Path,
+) -> Result<(BTreeMap<String, ClaimEntry>, Vec<ClaimLoadError>), String> {
+    let mut claims = BTreeMap::new();
+    let mut errors = Vec::new();
+    for (reference, oid) in list_claim_refs(repo_root)? {
+        let task_id = match task_id_from_ref(&reference) {
+            Ok(task_id) => task_id,
+            Err(message) => {
+                errors.push(ClaimLoadError {
+                    reference,
+                    task_id: None,
+                    message,
+                });
+                continue;
+            }
+        };
+        match read_claim_record(repo_root, &task_id, &oid) {
+            Ok(snapshot) => {
+                if claims
+                    .insert(task_id.clone(), snapshot.record.entry)
+                    .is_some()
+                {
+                    // Neither ref can be trusted, so report the task as unreadable.
+                    claims.remove(&task_id);
+                    errors.push(ClaimLoadError {
+                        reference,
+                        message: format!("duplicate Git claim refs for task {task_id}"),
+                        task_id: Some(task_id),
+                    });
+                }
+            }
+            Err(message) => errors.push(ClaimLoadError {
+                reference,
+                task_id: Some(task_id),
+                message,
+            }),
+        }
+    }
+    Ok((claims, errors))
 }
 
 fn next_claim_nonce() -> Result<String, String> {
@@ -1736,7 +1852,7 @@ fn yaml_quote_if_needed(s: &str) -> String {
     }
 }
 
-fn paths_equal_platform(a: &str, b: &str) -> bool {
+pub(crate) fn paths_equal_platform(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.replace('/', "\\")
             .eq_ignore_ascii_case(&b.replace('/', "\\"))
