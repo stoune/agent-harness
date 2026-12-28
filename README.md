@@ -1,39 +1,118 @@
-# Opinionated Agent Development Toolkit (`agent-harness`)
+# agent-harness
 
-> **[Українська документація (README.uk.md)](./README.uk.md)** | **[Technical Reference (docs/reference.md)](./docs/reference.md)** | **[Decision Log (docs/decisions.md)](./docs/decisions.md)**
+**Plan, run and check the work of AI coding agents in your own Git repository.**
+
+> **[Українською](./README.uk.md)** | **[Technical reference](./docs/reference.md)** | **[Decision log](./docs/decisions.md)** | **[Roadmap](./docs/roadmap.md)**
 > **🇺🇦 Support Ukraine's Armed Forces:** [Donate to Come Back Alive](https://savelife.in.ua/en/donate-en/)
 
 [![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner2-direct.svg)](https://vshymanskyy.github.io/StandWithUkraine/)
 
-## What It Is
+`agent-harness` is a set of tools for a developer who works with AI agents such as GitHub Copilot, Claude Code, Codex, Antigravity or OpenCode. It gives every project the same way to describe a task, the same safety rules, and one board that shows what is going on. Everything is stored in files and Git on your computer. There is no server and no account.
 
-`agent-harness` is a portable toolkit whose primary purpose is to support task workflows for people and AI coding agents. It provides planning instructions, task cards, and local coordination for both lightweight and more structured development processes.
+The goal is a **one-person software factory**: agents do the routine work, and you keep the decisions.
 
-Its goal is a **one-person software factory**: a repeatable way for one developer to plan, build, review, and verify software with AI assistance. It aims to reduce routine work and token use while keeping decisions and responsibility with the developer.
+![The board of a demo project: two tasks need the user, two are in progress, two are next](./docs/assets/board.png)
 
-The local `agent-ctl` CLI supports that workflow by creating and validating cards, synchronizing roadmap indexes, and managing temporary claims across worktrees. Guardrails, privacy checks, stack-specific checks, and UI tools are supporting capabilities.
+## What's new in 2.0 (alpha)
 
-It combines three parts:
+The current version is `2.0.0-alpha.2`. It is an early test version of the 2.x line. There was no 1.x.
 
-- **Global chat skills** (`/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/board`) for bootstrapping projects and planning work with the appropriate level of detail;
-- **A modular `Copier` template** that generates only the files matching your repository stack and upgrades cleanly later;
-- **A fast local CLI (`agent-ctl`)** that supports task planning and coordination, plus Git/agent safety hooks, privacy scans, and UI mockup checks.
+- **A board for all your agents.** Run `agent-ctl board serve` to open a local page with three main columns: *Needs you*, *In progress* and *Next*. It collects task cards from every Git worktree of the clone and refreshes itself. The page is read-only and works offline.
+- **The `/board` skill.** Ask your agent to "show the board" in any project with task cards. The agent opens the page or answers in chat.
+- **Board data for scripts.** `agent-ctl board snapshot --json` prints the same data as JSON.
+- **One broken file no longer hides the rest.** The board names the damaged card or claim and still shows the others.
+- **Your choice about co-author lines.** The template can now remove the default co-author lines of Claude Code, Codex, Cursor and Aider from commits, not only the Copilot line.
+- **First parts of a configurable workflow.** You can describe task states and transitions in a TOML file and check it with `agent-ctl workflow validate`. The task commands do not enforce it yet.
 
----
+**Do I need to migrate?** No. The board reads the task cards you already have. Update `agent-ctl` and the skills by running the installer again.
 
-## Why Use It
+**Not ready yet:** changing tasks from the board, migrating cards to a custom workflow, and showing which agent holds a task. In the Codex sandbox on Linux and WSL, the board needs your permission to open a local port.
 
-- **Choose the task workflow.** In `lite` mode, small fixes need no planning files and features use one short spec card. In `standard` mode, product requirements and technical RFCs are separate, and accepted work is decomposed into implementation slices. With a sharded roadmap, these slices use task cards. ADRs remain a repository-specific decision practice, not an automated approval gate.
-- **Coordinate parallel work.** Separate task cards reduce contention over a shared plan; temporary claims record active work across `git worktree` checkouts. They do not eliminate Git conflicts or replace review.
-- **Stop copying agent rules by hand across repositories.** Attach a proven setup in one command and pull future improvements via `copier update` without overwriting local project rules.
-- **Keep every project clean of foreign tooling.** Kotlin, Rust, TypeScript, and Terraform repositories get only native instructions and linters — never unwanted Python scripts, `pyproject.toml`, or `.venv`.
-- **Catch destructive commands before they run.** Local hooks block risky shell actions (`terraform destroy`, broad process kills, unapproved `git push`, staged secrets) in milliseconds with no CI lock-in.
+## When it helps
+
+| Your situation | What you get |
+| --- | --- |
+| Several agents work at the same time and you lose track | One board shows what is in progress, where, and what waits for you |
+| Two agents may take the same task | An agent claims a task first, and other worktrees of the clone see the claim |
+| An agent starts coding before the task is clear | `/task` asks 2–3 questions and writes one short task card |
+| You copy `AGENTS.md` and hooks from project to project | One template creates them, and `copier update` brings later improvements |
+| You worry that an agent will run `git push` or `terraform destroy` | Local hooks block risky commands or ask you first |
+
+It is probably **not for you** if you want a hosted team tracker, or if you use an agent only for occasional small questions.
+
+## How it works
+
+### From an idea to a finished task
+
+```mermaid
+flowchart TB
+    Idea["You describe<br/>an idea"] --> Size{"How big<br/>is it?"}
+    Size -->|"1–2 files"| Plan["Short plan<br/>in chat"]
+    Size -->|"a feature"| Card["Task card<br/>in docs/tasks"]
+    Card --> Claim["Agent claims<br/>the task"]
+    Plan --> Work["Agent writes code<br/>and runs checks"]
+    Claim --> Work
+    Work --> Accept{"You review<br/>the result"}
+    Accept -->|"needs changes"| Work
+    Accept -->|"accepted"| Done["Done"]
+```
+
+A **task card** is a Markdown file with a goal, limits and acceptance checks. This is the `lite` mode. For bigger work, the `standard` mode adds product requirements (PRD) and a technical design (RFC) before the cards.
+
+### Several agents, one board
+
+```mermaid
+flowchart TB
+    subgraph Clone["One Git clone on your computer"]
+        subgraph Agents["Agents in separate worktrees"]
+            direction TB
+            A["Worktree 1<br/>Claude Code"]
+            B["Worktree 2<br/>Codex"]
+            C["Worktree 3<br/>Copilot"]
+        end
+        Cards[("Task cards<br/>Markdown files")]
+        Claims[("Claims<br/>Git refs")]
+        Agents -->|"describe work"| Cards
+        Agents -->|"I am working on this"| Claims
+    end
+    Cards --> Board["agent-ctl board"]
+    Claims --> Board
+    Board --> You["You see what needs you,<br/>what is in progress,<br/>what is next"]
+```
+
+A **worktree** is an extra working folder of the same repository, so each agent can edit files without touching the others. A **claim** is a temporary note "I am working on this task". It expires if nobody renews it. Claims do not lock files and do not prevent merge conflicts. Separate clones do not see each other's claims.
+
+### What is inside
+
+```mermaid
+flowchart LR
+    subgraph Harness["agent-harness"]
+        Skills["Chat skills<br/>/task, /board, ..."]
+        Template["Project template<br/>Copier"]
+        CLI["agent-ctl<br/>native command-line tool"]
+    end
+    Skills -->|"teach"| Agent["Your AI agent"]
+    Template -->|"creates rules, hooks<br/>and checks"| Project["Your project"]
+    CLI -->|"cards, claims, board,<br/>guardrails, privacy scan"| Project
+    Agent -->|"works in"| Project
+```
+
+- **Chat skills** are instructions that agents load when needed: `/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/stitch-mockup-to-prd` and `/board`.
+- **The template** adds only the files for your stack. A Rust or Kotlin project gets no Python scripts or `.venv`.
+- **`agent-ctl`** is one native program written in Rust. It manages cards and claims, runs the hooks and serves the board.
+
+The hooks reduce the risk of mistakes. They are not a sandbox and do not replace your review. Support differs between agents; see [client compatibility](./docs/client-compatibility.md).
 
 ---
 
 ## Getting Started
 
 ### 1. Install once on your machine
+
+```sh
+git clone https://github.com/stoune/agent-harness.git
+cd agent-harness
+```
 
 **Windows (PowerShell):**
 
@@ -90,7 +169,8 @@ sh ./scripts/fast-gates.sh
 
 ---
 
-### Push your changes manually
+<details>
+<summary><b>Push your changes manually</b></summary>
 
 Agents do not push unless you tell them to. To publish your work yourself, use your own terminal (PowerShell or a POSIX shell), not the agent chat.
 
@@ -115,9 +195,10 @@ Agents do not push unless you tell them to. To publish your work yourself, use y
 
 Agent rules and approval prompts do not apply to your terminal, but the Git hook `.githooks/pre-push` does. It allows only `main`, `feature/*`, `bug/*`, and `hotfix/*` branches and blocks branch deletion. To push a tag, set `AGENT_APPROVED_GIT_TAG_PUSH` to its exact ref, such as `refs/tags/v1.2.0`. If your branch has another name, such as `feat/login`, rename it first with `git branch -m feature/login`. If the remote rejects the push because it has newer commits, run `git pull --rebase` and push again; do not use `--force`.
 
----
+</details>
 
-### Project Task Canvas
+<details>
+<summary><b>Task canvas in Copilot, and notes for OpenCode and Codex</b></summary>
 
 The canvas displays cards from `docs/tasks/`. To change a status, select it on a card and click **Зберегти** (Save); click **Оновити список** (Refresh list) to load external changes. Status updates are written to the Markdown card. If the canvas is not listed, reload extensions or start a new Copilot session.
 
@@ -129,7 +210,10 @@ With `agent_targets=opencode`, the generated `.opencode/opencode.json` exposes r
 
 With `agent_targets=codex`, Copier writes `.codex/hooks.json` and exposes generated project skills in `.agents/skills/` from their canonical `.github/skills/` sources. The hook registers startup context and a shell command guardrail for supported Codex shell calls. Codex `PreToolUse` does not support `ask` decisions, so a command that needs approval is denied with guidance; other hosts keep their native approval behavior. Use a matching `agent-ctl` build and review/trust the hooks in Codex before using them.
 
-### Optional: Gemma 4 E2B on an Intel Mac
+</details>
+
+<details>
+<summary><b>Optional: Gemma 4 E2B on an Intel Mac</b></summary>
 
 [Unsloth Studio](https://unsloth.ai/docs/new/studio/install) documents support for Intel Macs running macOS 12 or newer and runs GGUF models through llama.cpp without requiring a GPU. This is separate from Docker Model Runner. OpenCore Legacy Patcher on a specific Late 2013 Mac has not been tested here.
 
@@ -147,6 +231,8 @@ sh ./scripts/run-gemma4-e2b-opencode.sh
 The scripts use `unsloth/gemma-4-E2B-it-qat-GGUF:UD-Q4_K_XL`, a 4-bit QAT GGUF suitable for a memory-constrained machine. The OpenCode mode requires the OpenCode CLI; `--disable-tools` turns off Unsloth-side tools so OpenCode can use its own file-editing tools. Set `UNSLOTH_MODEL` to use another model.
 
 CPU inference may be slow, and long context increases memory use. Check available memory and performance on your Mac; these scripts do not verify OCLP compatibility or performance on a specific Late 2013 model. See [Gemma 4 for Unsloth](https://unsloth.ai/docs/models/gemma-4) and [Unsloth with OpenCode](https://unsloth.ai/docs/integrations/opencode) for details.
+
+</details>
 
 ## Supported Stacks & Agent Clients
 
