@@ -4,7 +4,7 @@ title: Route board and canvas writes through the core
 priority: P1
 status: proposed
 depends_on: [T-WF-09, T-WF-11]
-updated: 2026-12-15
+updated: 2026-12-28
 summary: Use one transition path for CLI, browser and optional canvas.
 ---
 
@@ -22,7 +22,7 @@ summary: Use one transition path for CLI, browser and optional canvas.
 
 ## Approach & Touched Modules
 
-- Add board snapshot --json and the HTTP transition adapter. Replace direct managed writes in the canvas task store. Share the plan transition service. Document CLI additions in both references.
+- Add the HTTP transition adapter. Replace direct managed writes in the canvas task store. Share the plan transition service. Document CLI additions in both references.
 
 ## Acceptance Checks
 
