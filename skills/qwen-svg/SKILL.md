@@ -2,7 +2,7 @@
 name: qwen-svg
 description: Create or edit SVG vector images - icons, app resources, book illustrations, diagrams and simple scenes. Use when the user asks for qwen-svg, a vector image, an SVG icon or an illustration. Written so that any code-capable model, including a small local one, can follow it.
 metadata:
-  version: "2.0.0-alpha.2"
+  version: "2.0.0-alpha.3"
 ---
 
 # Skill: SVG vector images (`/qwen-svg`)

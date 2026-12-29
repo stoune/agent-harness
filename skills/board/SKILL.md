@@ -2,7 +2,7 @@
 name: board
 description: Show the local task board or answer "what is in progress, what waits for me, what is next" in a repository with agent-ctl task cards. Use when the user asks to open, show or check the board, project status or current work.
 metadata:
-  version: "2.0.0-alpha.2"
+  version: "2.0.0-alpha.3"
 ---
 
 # Skill: Task Board (`/board`)

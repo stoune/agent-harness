@@ -15,7 +15,7 @@ The goal is a **one-person software factory**: agents do the routine work, and y
 
 ## What's new in 2.0 (alpha)
 
-The current version is `2.0.0-alpha.2`. It is an early test version of the 2.x line. There was no 1.x.
+The current version is `2.0.0-alpha.3`. It is an early test version of the 2.x line. There was no 1.x.
 
 - **A board for all your agents.** Run `agent-ctl board serve` to open a local page with three main columns: *Needs you*, *In progress* and *Next*. It collects task cards from every Git worktree of the clone and refreshes itself. The page is read-only and works offline.
 - **The `/board` skill.** Ask your agent to "show the board" in any project with task cards. The agent opens the page or answers in chat.
