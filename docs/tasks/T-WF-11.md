@@ -2,9 +2,9 @@
 id: T-WF-11
 title: Serve a local read only board
 priority: P1
-status: local_accepted
+status: done
 depends_on: [T-WF-10]
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Show what waits for the user, what is in progress and what is next in a browser.
 ---
 

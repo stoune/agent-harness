@@ -2,7 +2,7 @@
 id: T-WF-16
 title: Record the agent in claims and enable claims for Codex
 priority: P1
-status: local_accepted
+status: done
 depends_on: []
 updated: 2026-12-29
 summary: Keep claims in Git refs, store the agent name and make claims work from Codex.

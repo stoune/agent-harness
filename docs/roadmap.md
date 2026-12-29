@@ -17,9 +17,6 @@
 | [`T-WF-14`](./tasks/T-WF-14.md) | `P1` | `proposed` (2026-12-28) | `T-WF-12`, `T-WF-13` | **Verify upgrades and mixed version rejection** — Gate the later 2.x release with workflow templates, migration and board writes. |
 | [`T-WF-17`](./tasks/T-WF-17.md) | `P1` | `proposed` (2026-12-28) | `T-WF-11` | **Group tasks by change and track PRD state** — Link tasks to a finite change and keep feature PRDs permanent. |
 | [`T-WF-18`](./tasks/T-WF-18.md) | `P1` | `proposed` (2026-12-28) | `T-WF-17` | **Accept and archive finished tasks from the CLI** — Let the user accept a result and move finished cards out of the active folder. |
-| [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `local_accepted` (2026-12-28) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Collect cards from every worktree and live claims into one board snapshot. |
-| [`T-WF-11`](./tasks/T-WF-11.md) | `P1` | `local_accepted` (2026-12-28) | `T-WF-10` | **Serve a local read only board** — Show what waits for the user, what is in progress and what is next in a browser. |
-| [`T-WF-16`](./tasks/T-WF-16.md) | `P1` | `local_accepted` (2026-12-29) | — | **Record the agent in claims and enable claims for Codex** — Keep claims in Git refs, store the agent name and make claims work from Codex. |
 | [`T-002`](./tasks/T-002.md) | `P1` | `done` (2026-11-30) | — | **Add beginner learning tracks** — Add opt-in tutoring mode and starter curricula for Git, Docker, C, Python, Rust, and Zig. |
 | [`T-007`](./tasks/T-007.md) | `P1` | `done` (2026-12-03) | — | **Add minimal OpenCode profile support** — Add minimal OpenCode profile support |
 | [`T-008`](./tasks/T-008.md) | `P1` | `done` (2026-12-03) | — | **Document Intel Mac Gemma setup** — Document Intel Mac Gemma setup |
@@ -54,5 +51,8 @@
 | [`T-WF-04`](./tasks/T-WF-04.md) | `P1` | `done` (2026-12-16) | `T-WF-03` | **Bind card state and project legacy status** — Keep one authoritative state in each managed card. |
 | [`T-WF-05`](./tasks/T-WF-05.md) | `P1` | `done` (2026-12-16) | `T-028` | **Coordinate revision checked file writes** — Prevent lost updates between cooperating writers. |
 | [`T-WF-07`](./tasks/T-WF-07.md) | `P1` | `done` (2026-12-17) | `T-WF-05` | **Journal and recover migration writes** — Resume or reverse an interrupted batch of file replacements. |
+| [`T-WF-10`](./tasks/T-WF-10.md) | `P1` | `done` (2026-12-29) | `T-WF-02`, `T-WF-04` | **Expose a versioned board snapshot** — Collect cards from every worktree and live claims into one board snapshot. |
+| [`T-WF-11`](./tasks/T-WF-11.md) | `P1` | `done` (2026-12-29) | `T-WF-10` | **Serve a local read only board** — Show what waits for the user, what is in progress and what is next in a browser. |
 | [`T-WF-15`](./tasks/T-WF-15.md) | `P1` | `done` (2026-12-17) | `T-WF-03`, `T-WF-04` | **Resolve the optional card workflow and lock** — Select one card lifecycle independently from the process workflow. |
+| [`T-WF-16`](./tasks/T-WF-16.md) | `P1` | `done` (2026-12-29) | — | **Record the agent in claims and enable claims for Codex** — Keep claims in Git refs, store the agent name and make claims work from Codex. |
 <!-- END GENERATED TASKS -->

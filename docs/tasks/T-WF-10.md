@@ -2,9 +2,9 @@
 id: T-WF-10
 title: Expose a versioned board snapshot
 priority: P1
-status: local_accepted
+status: done
 depends_on: [T-WF-02, T-WF-04]
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Collect cards from every worktree and live claims into one board snapshot.
 ---
 
