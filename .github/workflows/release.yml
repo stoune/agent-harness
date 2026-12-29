@@ -32,12 +32,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, test: true }
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, test: true }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, test: true }
-          # Cross-compiled on Apple silicon, so the tests do not run for it.
-          - { os: macos-latest, target: x86_64-apple-darwin, test: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
     defaults:
       run:
         shell: bash
@@ -60,7 +57,6 @@ jobs:
         run: rustup target add "${{ matrix.target }}"
 
       - name: Test
-        if: matrix.test
         run: cargo test --locked --manifest-path agent-ctl/Cargo.toml --target "${{ matrix.target }}"
 
       - name: Build
@@ -113,7 +109,7 @@ jobs:
           (cd dist && sha256sum -- *.zip *.tar.gz > SHA256SUMS)
           previous=$(git describe --tags --abbrev=0 --match 'agent-ctl/v*' "$TAG^" 2>/dev/null || true)
           {
-            echo "Prebuilt \`agent-ctl\` for Windows, Linux and macOS. Unpack it into a folder on your \`PATH\`."
+            echo "Prebuilt \`agent-ctl\` for Windows and Linux. Unpack it into a folder on your \`PATH\`."
             echo
             echo "The binaries are not code-signed. Compare the download with \`SHA256SUMS\`."
             echo
