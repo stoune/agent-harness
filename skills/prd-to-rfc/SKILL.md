@@ -2,7 +2,7 @@
 name: prd-to-rfc
 description: Turn an approved PRD or product requirement into a reviewed technical RFC and sharded execution task cards.
 metadata:
-  version: "2.0.0-alpha.3"
+  version: "2.0.0-alpha.4"
 ---
 
 # Skill: Approved PRD to RFC (`/prd-to-rfc`)
