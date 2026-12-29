@@ -97,7 +97,7 @@ flowchart LR
     Agent -->|"works in"| Project
 ```
 
-- **Chat skills** are instructions that agents load when needed: `/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/stitch-mockup-to-prd` and `/board`.
+- **Chat skills** are instructions that agents load when needed: `/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/stitch-mockup-to-prd`, `/board` and `/qwen-svg`.
 - **The template** adds only the files for your stack. A Rust or Kotlin project gets no Python scripts or `.venv`.
 - **`agent-ctl`** is one native program written in Rust. It manages cards and claims, runs the hooks and serves the board.
 
@@ -163,6 +163,7 @@ sh ./scripts/fast-gates.sh
 | **Learn a technology** | Select `workflow_mode=learn` and tracks such as Git, Docker, C, Python, Rust, or Zig; use `/learn-init`, `/lab`, `/hint`, and `/check` |
 | **Technical choice (library / DB / layer rule)** | Append **1 row** to `docs/decisions.md` instead of creating separate ADR files |
 | **UI mockup review (Stitch / screenshot)** | Run `/stitch-mockup-to-prd` and inspect pixel alignment in the standalone HTML bench |
+| **Draw an icon, diagram or book illustration** | Run `/qwen-svg` and describe the picture. The agent writes an editable SVG. The text of the skill also works as a prompt for a local model |
 | **Run all local checks before commit** | `.\scripts\Invoke-FastGates.ps1` or `sh ./scripts/fast-gates.sh` |
 | **Update the harness to a newer version** | `/bootstrap-harness` or `copier update --trust --defaults` |
 | **View tasks in Copilot** | Ask the agent to open the **Project Tasks** canvas (ID: `agent-harness-project-tasks`) |

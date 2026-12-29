@@ -97,7 +97,7 @@ flowchart LR
     Agent -->|"працює в"| Project
 ```
 
-- **Скіли для чату** — це інструкції, які агент завантажує за потреби: `/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/stitch-mockup-to-prd` і `/board`.
+- **Скіли для чату** — це інструкції, які агент завантажує за потреби: `/bootstrap-harness`, `/task`, `/prd-to-rfc`, `/stitch-mockup-to-prd`, `/board` і `/qwen-svg`.
 - **Шаблон** додає лише файли для вашого стеку. Проєкт на Rust чи Kotlin не отримає Python-скриптів або `.venv`.
 - **`agent-ctl`** — одна нативна програма на Rust. Вона веде картки й бронювання, виконує хуки та показує дошку.
 
@@ -163,6 +163,7 @@ sh ./scripts/fast-gates.sh
 | **Вивчення технології** | Оберіть `workflow_mode=learn` і треки Git, Docker, C, Python, Rust або Zig; використовуйте `/learn-init`, `/lab`, `/hint` та `/check` |
 | **Технічний вибір (бібліотека / БД / межа шарів)** | Додається **1 рядок** у таблицю `docs/decisions.md` (замість окремих ADR-файлів) |
 | **Робота з UI-макетом (Stitch / скріншот)** | `/stitch-mockup-to-prd` та візуальне порівняння у вбудованому HTML-стенді |
+| **Намалювати іконку, схему чи ілюстрацію для книги** | Викличте `/qwen-svg` й опишіть малюнок. Агент напише SVG, який можна редагувати. Текст скілу також можна дати локальній моделі як промпт |
 | **Перевірка проєкту перед комітом** | `.\scripts\Invoke-FastGates.ps1` або `sh ./scripts/fast-gates.sh` |
 | **Оновлення харнесу до нової версії** | `/bootstrap-harness` або `copier update --trust --defaults` |
 | **Перегляд завдань у Copilot** | Попросіть агента відкрити канву **Project Tasks** (ID: `agent-harness-project-tasks`) |

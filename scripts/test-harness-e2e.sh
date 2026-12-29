@@ -229,6 +229,7 @@ HOME="$FAKE_HOME" SKIP_AGENT_CTL_BUILD=1 sh "$REPO_ROOT/scripts/install-harness.
 [ -f "$FAKE_HOME/.agents/skills/stitch-mockup-to-prd/SKILL.md" ] || fail "missing global stitch-mockup-to-prd skill"
 [ -f "$FAKE_HOME/.agents/skills/prd-to-rfc/SKILL.md" ] || fail "missing global prd-to-rfc skill"
 [ -f "$FAKE_HOME/.agents/skills/board/SKILL.md" ] || fail "missing global board skill"
+[ -f "$FAKE_HOME/.agents/skills/qwen-svg/SKILL.md" ] || fail "missing global qwen-svg skill"
 [ -f "$FAKE_HOME/.copilot/skills/bootstrap-harness/SKILL.md" ] || fail "missing mirrored .copilot skill"
 [ -f "$FAKE_HOME/.claude/skills/bootstrap-harness/SKILL.md" ] || fail "missing mirrored .claude skill"
 
