@@ -95,7 +95,7 @@ Active work is tracked in sharded task cards under `docs/tasks/<ID>.md` and inde
 |---|---|
 | Scaffold a new task card | `agent-ctl plan new "<title>" --priority P1 --sync` |
 | Check ready tasks & claims | `agent-ctl plan status --ready` |
-| Claim a task across worktrees | `agent-ctl plan claim <ID> --note "<slice>"` |
+| Claim a task across worktrees | `agent-ctl plan claim <ID> --agent <your client, such as claude-code or codex> --note "<slice>"` |
 | Record live check progress | `agent-ctl plan progress <ID> --check "<gate passed>"` |
 | Release a claim | `agent-ctl plan release <ID>` |
 | Validate task cards & budget | `agent-ctl plan validate` |

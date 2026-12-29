@@ -16,7 +16,10 @@ const CLAIM_REF_ROOT: &str = "refs/agent-ctl/claims";
 const CLAIM_REF_V1: &str = "refs/agent-ctl/claims/v1/";
 const LEGACY_CLAIMS_FILE: &str = "agent-claims.json";
 const LEGACY_CLAIMS_LOCK: &str = "agent-claims.lock";
-const CLAIM_SCHEMA_VERSION: u32 = 1;
+/// Written version. Version 1 has no agent name and stays readable.
+const CLAIM_SCHEMA_VERSION: u32 = 2;
+pub const AGENT_ENV: &str = "AGENT_CTL_AGENT";
+const MAX_AGENT_CHARS: usize = 64;
 const MAX_CLAIM_EXPIRY_EPOCH: i64 = 253_402_300_799;
 static CLAIM_NONCE: AtomicU64 = AtomicU64::new(1);
 static NEW_FILE_NONCE: AtomicU64 = AtomicU64::new(1);
@@ -54,6 +57,9 @@ pub struct TaskCard {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClaimEntry {
     pub worktree: String,
+    /// `None` when the agent did not name itself. Never guessed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub host: String,
     pub live_status: String,
     pub claimed_at_utc: String,
@@ -75,6 +81,12 @@ struct ClaimRecord {
     entry: ClaimEntry,
 }
 
+/// Read first, so that a newer version is named instead of its unknown fields.
+#[derive(Deserialize)]
+struct ClaimVersion {
+    version: u32,
+}
+
 #[derive(Debug, Clone)]
 struct ClaimSnapshot {
     oid: String,
@@ -90,6 +102,7 @@ pub struct StatusOptions {
 #[derive(Debug, Clone)]
 pub struct ClaimOptions {
     pub task_id: String,
+    pub agent: Option<String>,
     pub status: String,
     pub ttl_minutes: i64,
     pub note: String,
@@ -99,6 +112,7 @@ pub struct ClaimOptions {
 #[derive(Debug, Clone)]
 pub struct ProgressOptions {
     pub task_id: String,
+    pub agent: Option<String>,
     pub status: Option<String>,
     pub note: Option<String>,
     pub checks: Vec<String>,
@@ -886,12 +900,47 @@ fn ensure_legacy_claims_absent(repo_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_claim_record(record: &ClaimRecord, expected_task_id: &str) -> Result<(), String> {
-    if record.version != CLAIM_SCHEMA_VERSION {
+/// Trims an agent name. An empty name means that the agent is unknown.
+fn normalize_agent(name: &str) -> Result<Option<String>, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    if name.chars().count() > MAX_AGENT_CHARS || name.chars().any(char::is_control) {
         return Err(format!(
-            "claim for {expected_task_id} uses unsupported schema version {}",
-            record.version
+            "invalid agent name {name:?}; use at most {MAX_AGENT_CHARS} printable characters"
         ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// Agent name from `--agent`, otherwise from the environment.
+fn requested_agent(option: Option<&str>) -> Result<Option<String>, String> {
+    match option {
+        Some(name) => normalize_agent(name)?
+            .map(Some)
+            .ok_or_else(|| "`--agent` requires a non-empty name".to_string()),
+        None => normalize_agent(&std::env::var(AGENT_ENV).unwrap_or_default())
+            .map_err(|error| format!("{AGENT_ENV}: {error}")),
+    }
+}
+
+pub fn agent_label(agent: Option<&str>) -> &str {
+    agent.unwrap_or("unknown")
+}
+
+fn validate_claim_record(record: &ClaimRecord, expected_task_id: &str) -> Result<(), String> {
+    if record.version == 1 && record.entry.agent.is_some() {
+        return Err(format!(
+            "claim for {expected_task_id} has an agent name, which schema version 1 does not allow"
+        ));
+    }
+    if let Some(agent) = &record.entry.agent {
+        if normalize_agent(agent)?.as_deref() != Some(agent) {
+            return Err(format!(
+                "claim for {expected_task_id} has an invalid agent name {agent:?}"
+            ));
+        }
     }
     if record.task_id != expected_task_id {
         return Err(format!(
@@ -966,9 +1015,14 @@ fn read_claim_record(repo_root: &Path, task_id: &str, oid: &str) -> Result<Claim
     if bytes.len() > 64 * 1024 {
         return Err(format!("claim for {task_id} exceeds the 64 KiB size limit"));
     }
-    let record: ClaimRecord = serde_json::from_slice(&bytes).map_err(|error| {
-        format!("claim for {task_id} has invalid or incompatible JSON: {error}")
-    })?;
+    let invalid = |error| format!("claim for {task_id} has invalid or incompatible JSON: {error}");
+    let ClaimVersion { version } = serde_json::from_slice(&bytes).map_err(invalid)?;
+    if !(1..=CLAIM_SCHEMA_VERSION).contains(&version) {
+        return Err(format!(
+            "claim for {task_id} uses unsupported schema version {version}; this agent-ctl reads versions 1 to {CLAIM_SCHEMA_VERSION}"
+        ));
+    }
+    let record: ClaimRecord = serde_json::from_slice(&bytes).map_err(invalid)?;
     validate_claim_record(&record, task_id)?;
     Ok(ClaimSnapshot {
         oid: oid.to_string(),
@@ -1297,8 +1351,11 @@ pub fn cmd_status(repo_root: &Path, config: &HarnessConfig, opts: &StatusOptions
                 format!(" | checks={}", info.checks.len())
             };
             println!(
-                "  [{state}] {tid}: worktree={} | expires={}{chk_str} | note={}",
-                info.worktree, info.expires_at_utc, info.note
+                "  [{state}] {tid}: agent={} | worktree={} | expires={}{chk_str} | note={}",
+                agent_label(info.agent.as_deref()),
+                info.worktree,
+                info.expires_at_utc,
+                info.note
             );
             let tail_start = info.checks.len().saturating_sub(3);
             for chk in &info.checks[tail_start..] {
@@ -1359,6 +1416,13 @@ pub fn cmd_claim(repo_root: &Path, config: &HarnessConfig, opts: &ClaimOptions) 
         );
         return 1;
     }
+    let agent = match requested_agent(opts.agent.as_deref()) {
+        Ok(agent) => agent,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
     let plans = config.resolved_plans(repo_root);
     if !plans.is_empty() && !opts.force {
         match load_tasks_from_disk(&plans) {
@@ -1409,8 +1473,9 @@ pub fn cmd_claim(repo_root: &Path, config: &HarnessConfig, opts: &ClaimOptions) 
     if let Some(existing) = existing.filter(|_| existing_active) {
         if !paths_equal_platform(&existing.record.entry.worktree, &wt) && !opts.force {
             eprintln!(
-                "ERROR: {} is already claimed by {} until {} ({}).",
+                "ERROR: {} is already claimed by agent {} in {} until {} ({}).",
                 opts.task_id,
+                agent_label(existing.record.entry.agent.as_deref()),
                 existing.record.entry.worktree,
                 existing.record.entry.expires_at_utc,
                 existing.record.entry.note
@@ -1450,6 +1515,7 @@ pub fn cmd_claim(repo_root: &Path, config: &HarnessConfig, opts: &ClaimOptions) 
         },
         entry: ClaimEntry {
             worktree: wt.clone(),
+            agent: agent.clone(),
             host: local_hostname(),
             live_status: opts.status.clone(),
             claimed_at_utc: if retain_owner_state {
@@ -1482,8 +1548,12 @@ pub fn cmd_claim(repo_root: &Path, config: &HarnessConfig, opts: &ClaimOptions) 
         return 1;
     }
     println!(
-        "Claimed {} ({}) for {} until {}.",
-        opts.task_id, opts.status, wt, exp_iso
+        "Claimed {} ({}) for agent {} in {} until {}.",
+        opts.task_id,
+        opts.status,
+        agent_label(agent.as_deref()),
+        wt,
+        exp_iso
     );
     0
 }
@@ -1499,6 +1569,13 @@ pub fn cmd_progress(repo_root: &Path, opts: &ProgressOptions) -> i32 {
             return 1;
         }
     }
+    let agent = match requested_agent(opts.agent.as_deref()) {
+        Ok(agent) => agent,
+        Err(error) => {
+            eprintln!("ERROR: {error}");
+            return 1;
+        }
+    };
 
     let claims = match load_claim_records(repo_root) {
         Ok(claims) => claims,
@@ -1542,8 +1619,10 @@ pub fn cmd_progress(repo_root: &Path, opts: &ProgressOptions) -> i32 {
     }
     if !owner_matches && !opts.force {
         eprintln!(
-            "ERROR: {} is claimed by another worktree ({}).",
-            opts.task_id, existing.record.entry.worktree
+            "ERROR: {} is claimed by agent {} in another worktree ({}).",
+            opts.task_id,
+            agent_label(existing.record.entry.agent.as_deref()),
+            existing.record.entry.worktree
         );
         return 2;
     }
@@ -1560,10 +1639,15 @@ pub fn cmd_progress(repo_root: &Path, opts: &ProgressOptions) -> i32 {
     let mut entry = existing.record.entry.clone();
     if takeover {
         entry.worktree = wt;
+        entry.agent = None;
         entry.host = local_hostname();
         entry.claimed_at_utc = now_iso.clone();
         entry.note.clear();
         entry.checks.clear();
+    }
+    // Without a name, progress in the same worktree keeps the recorded agent.
+    if agent.is_some() {
+        entry.agent = agent;
     }
     if let Some(status) = &opts.status {
         entry.live_status = status.clone();
@@ -1631,7 +1715,8 @@ pub fn cmd_release(repo_root: &Path, task_id: &str, force: bool) -> i32 {
         .is_some_and(|expiry| expiry > time_util::now_epoch_secs());
     if is_active && !paths_equal_platform(&existing.record.entry.worktree, &wt) && !force {
         eprintln!(
-            "ERROR: {task_id} is claimed by another worktree ({}). Pass --force to override.",
+            "ERROR: {task_id} is claimed by agent {} in another worktree ({}). Pass --force to override.",
+            agent_label(existing.record.entry.agent.as_deref()),
             existing.record.entry.worktree
         );
         return 2;

@@ -690,6 +690,7 @@ fn run_ctl_with_env(
     let mut cmd = Command::new(bin_path());
     cmd.args(args)
         .current_dir(dir)
+        .env_remove("AGENT_CTL_AGENT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1275,12 +1276,13 @@ fn unsupported_claim_schemas_and_non_blob_refs_fail_closed() {
     let repo = TempRepo::new("claim-git-errors");
     let schema_ref = "refs/agent-ctl/claims/v1/542d534348454d41";
     let incompatible = serde_json::json!({
-        "version": 2,
+        "version": 3,
         "taskId": "T-SCHEMA",
         "generation": "generation",
         "revision": "revision",
         "entry": {
             "worktree": repo.path.to_string_lossy(),
+            "futureField": true,
             "host": "test-host",
             "liveStatus": "in_progress",
             "claimedAtUtc": "2026-12-01T00:00:00Z",
@@ -1299,7 +1301,7 @@ fn unsupported_claim_schemas_and_non_blob_refs_fail_closed() {
     );
     let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
     assert_eq!(code, 1);
-    assert!(stderr.contains("unsupported schema version 2"));
+    assert!(stderr.contains("unsupported schema version 3"));
     run_git_with_input(
         &repo.path,
         &["update-ref", "--stdin"],
@@ -1324,6 +1326,95 @@ fn unsupported_claim_schemas_and_non_blob_refs_fail_closed() {
     let (code, _, stderr) = run_ctl(&repo.path, &["plan", "status"], None);
     assert_eq!(code, 1);
     assert!(stderr.contains("git cat-file blob"));
+}
+
+#[test]
+fn claims_record_the_agent_name_and_read_version_one() {
+    let repo = TempRepo::new("claim-agent");
+    let refname = "refs/agent-ctl/claims/v1/542d4147454e54";
+    let record = || -> serde_json::Value {
+        let blob = run_git_with_input(&repo.path, &["cat-file", "blob", refname], b"");
+        serde_json::from_str(&blob).unwrap()
+    };
+    let plan = |args: &[&str], agent_env: &str| {
+        let args = [&["plan"], args].concat();
+        run_ctl_with_env(&repo.path, &args, None, &[("AGENT_CTL_AGENT", agent_env)])
+    };
+
+    // A version 1 claim has no agent name, and an update rewrites it as version 2.
+    let mut old = serde_json::json!({
+        "version": 1,
+        "taskId": "T-AGENT",
+        "generation": "generation",
+        "revision": "revision",
+        "entry": {
+            "worktree": "elsewhere",
+            "host": "test-host",
+            "liveStatus": "in_progress",
+            "claimedAtUtc": "2026-12-01T00:00:00Z",
+            "updatedAtUtc": "2026-12-01T00:00:00Z",
+            "expiresAtUtc": "2099-12-02T00:00:00Z",
+            "note": "",
+            "checks": []
+        }
+    });
+    let store = |value: &serde_json::Value| {
+        let oid = git_blob_oid(&repo.path, value.to_string().as_bytes());
+        run_git(&repo.path, &["update-ref", refname, &oid]);
+    };
+    store(&old);
+    let (code, stdout, stderr) = plan(&["status"], "");
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("T-AGENT: agent=unknown |"), "{stdout}");
+    let (code, _, stderr) = plan(&["claim", "T-AGENT", "--force"], "from-env");
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(record()["version"], 2);
+    assert_eq!(record()["entry"]["agent"], "from-env");
+
+    // The option wins over the environment.
+    let (code, stdout, stderr) = plan(
+        &["claim", "T-AGENT", "--force", "--agent", " codex "],
+        "from-env",
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("for agent codex in"), "{stdout}");
+    let (code, _, stderr) = plan(&["progress", "T-AGENT", "--check", "ok"], "");
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        record()["entry"]["agent"],
+        "codex",
+        "progress keeps the name"
+    );
+    let (code, stdout, _) = run_ctl(&repo.path, &["hook", "session-start"], None);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("CLAIMED T-AGENT: agent=codex"), "{stdout}");
+
+    // A takeover or a new claim without a name must not keep the previous one.
+    let mut foreign = record();
+    foreign["entry"]["worktree"] = "elsewhere".into();
+    store(&foreign);
+    let (code, _, stderr) = plan(&["progress", "T-AGENT", "--force"], "");
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(record()["entry"].get("agent"), None);
+    let (code, stdout, _) = plan(&["claim", "T-AGENT", "--force"], "");
+    assert_eq!(code, 0);
+    assert!(stdout.contains("for agent unknown in"), "{stdout}");
+
+    let long = "x".repeat(65);
+    for bad in ["  ", "two\nlines", long.as_str()] {
+        let (code, _, stderr) = plan(&["claim", "T-AGENT", "--force", "--agent", bad], "");
+        assert_eq!(code, 1, "{bad:?}");
+        assert!(stderr.contains("agent"), "{stderr}");
+    }
+
+    old["entry"]["agent"] = "codex".into();
+    store(&old);
+    let (code, _, stderr) = plan(&["status"], "");
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("schema version 1 does not allow"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -2871,6 +2962,8 @@ fn board_snapshot_merges_worktrees_and_claims_without_writing() {
             "plan",
             "claim",
             "T-ASK",
+            "--agent",
+            "codex",
             "--status",
             "blocked",
             "--note",
@@ -2919,9 +3012,11 @@ fn board_snapshot_merges_worktrees_and_claims_without_writing() {
         (&"ready".into(), &"old".into())
     );
     assert_eq!(owned["claim"]["worktree"], "old");
+    assert_eq!(owned["claim"]["agent"], serde_json::Value::Null);
     assert_eq!(owned["column"], "in_progress");
     assert_eq!(owned["unclaimed"], false);
     let ask = board_card(&snapshot, "T-ASK");
+    assert_eq!(ask["claim"]["agent"], "codex");
     // The claim owner copy wins over the further `done` copy in `work`.
     assert_eq!(ask["worktree"], "feat/test");
     assert_eq!(

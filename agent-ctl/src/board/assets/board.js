@@ -164,6 +164,7 @@ function cardButton(card, titles) {
     if (reason.message) line('card-line', reason.message);
   }
   if (card.column === 'in_progress') {
+    if (card.claim) line('card-line', t('agent', card.claim.agent ?? t('unknown')));
     line('card-line', t('worktree', card.claim?.worktree ?? card.worktree));
     if (lastCheck(card)) line('card-line', t('lastCheck', lastCheck(card)));
     if (card.claim) {
@@ -281,6 +282,7 @@ function detailsList(card) {
     add('claim', t('none'));
     return list;
   }
+  add('claimAgent', claim.agent ?? t('unknown'));
   add('claimWorktree', claim.worktree ?? t('unknown'));
   add('claimStatus', statusText(lang, claim.liveStatus));
   add('claimedAt', when(claim.claimedAt));

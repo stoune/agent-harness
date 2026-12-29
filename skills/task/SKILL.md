@@ -41,6 +41,7 @@ Whenever a non-obvious library, storage format, or architectural trade-off is ch
 
 ## 4. Implementation & Closure
 
-1. Claim the card (`agent-ctl plan claim <ID>`), implement the changes within declared module boundaries, and run targeted tests.
+1. Claim the card (`agent-ctl plan claim <ID> --agent <name>`, with your client name, such as `claude-code` or `codex`), implement the changes within declared module boundaries, and run targeted tests.
 2. Run repository fast preflight gates (`.\scripts\Invoke-FastGates.ps1` or `sh ./scripts/fast-gates.sh`).
-3. Mark `status: done` in `docs/tasks/<ID>.md`, run `agent-ctl plan sync`, and release the claim (`agent-ctl plan release <ID>`).
+3. If you need an answer from the user, record it: `agent-ctl plan progress <ID> --status blocked --note "<question>"`.
+4. When the work and checks are finished, set `status: local_accepted` in `docs/tasks/<ID>.md`, run `agent-ctl plan sync`, and release the claim (`agent-ctl plan release <ID>`). Set `done` only when the user accepts the result.

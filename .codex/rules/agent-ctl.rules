@@ -1,0 +1,26 @@
+# Codex loads this file only after you trust the project .codex directory.
+# Task claims write to .git, which the Codex sandbox keeps read-only.
+prefix_rule(
+    pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]],
+    decision = "allow",
+    justification = "Task claims are local Git refs and need write access to .git",
+    match = [
+        "agent-ctl plan claim T-001 --agent codex --note slice",
+        "agent-ctl plan release T-001",
+        "agent-ctl plan progress T-001 --check tests",
+    ],
+    not_match = [
+        "agent-ctl plan new Title",
+        "git commit -m message",
+        "git push origin main",
+    ],
+)
+
+# The Codex sandbox on Linux and WSL blocks listening on 127.0.0.1.
+prefix_rule(
+    pattern = ["agent-ctl", "board", "serve"],
+    decision = "allow",
+    justification = "The read-only task board listens on 127.0.0.1",
+    match = ["agent-ctl board serve --no-open"],
+    not_match = ["agent-ctl board snapshot --json"],
+)

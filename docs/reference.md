@@ -96,7 +96,7 @@ These rules match command text and are not a sandbox: other command forms can by
 
 When `agent_targets` includes `codex`, `.codex/hooks.json` registers `SessionStart` and `PreToolUse` hooks for startup context and supported shell commands. Skills in `.agents/skills/` include canonical templates from `.github/skills/`, so each skill has one source. Codex `PreToolUse` hooks do not support `ask` decisions. When a rule needs approval, its hook denies the command and prints guidance; other hosts retain their native approval behavior.
 
-`.codex/rules/agent-ctl.rules` lets Codex run `agent-ctl plan claim`, `release`, and `progress` outside its sandbox without a prompt, because claims are Git refs and the sandbox keeps `.git` read-only. Commits, pushes, and other commands still follow your Codex approval settings. Codex loads this file only after you trust the project, and its rules format is experimental. If `.git` is read-only, `plan claim`, `progress`, and `release` name that cause instead of a concurrent change.
+`.codex/rules/agent-ctl.rules` lets Codex run `agent-ctl plan claim`, `release`, and `progress` outside its sandbox without a prompt, because claims are Git refs and the sandbox keeps `.git` read-only. It also allows `agent-ctl board serve`, because the sandbox on Linux and WSL blocks local ports. Commits, pushes, and other commands still follow your Codex approval settings. Codex loads this file only after you trust the project, and its rules format is experimental. If `.git` is read-only, `plan claim`, `progress`, and `release` name that cause instead of a concurrent change.
 
 When `agent_targets` includes `claude`, `.claude/settings.json` registers `SessionStart` and `PreToolUse` hooks, and Copier generates `.claude/skills/` from the same `.github/skills/` templates.
 
@@ -171,8 +171,8 @@ Help exits with status `0`, does not depend on a Git repository or configuration
 ```text
 agent-ctl plan new <TITLE> [--id <ID>] [--priority <P0..P3|independent>] [--status <STATUS>] [--depends-on <ID,ID>] [--plan <NAME>] [--summary <TEXT>] [--sync]
 agent-ctl plan status [--plan <NAME>] [--ready]
-agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
-agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
+agent-ctl plan claim <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
+agent-ctl plan progress <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
 agent-ctl plan release <TASK_ID> [--force]
 agent-ctl plan validate
 agent-ctl plan sync [--check] [--from-index]
@@ -182,6 +182,8 @@ agent-ctl plan sync [--check] [--from-index]
 - `plan new` also checks cards in `docs/archive/tasks/` and does not reuse their IDs. An unreadable or invalid archived card causes an explicit error.
 - Creating a card requires file system support for hard links. Overwrite protection does not guarantee unique IDs when cards are created concurrently in different plans or worktrees.
 - `claim` marks a task as occupied, `progress` records activity, and `release` releases it. These commands do not change the card's persistent status or lock files.
+- `--agent` records which agent works, such as `claude-code` or `codex`. Without it, `agent-ctl` uses the `AGENT_CTL_AGENT` environment variable. Otherwise the name is `unknown`; it is never guessed. `progress` in the same worktree keeps the recorded name.
+- New and updated claims use schema version 2, even without an agent name. An older `agent-ctl` rejects them with an error, and then its claim commands stop for the whole clone. Update every `agent-ctl` that works with the clone.
 - A claim expires and coordinates linked worktrees of one clone. After expiry, it can be claimed again; `progress` alone does not revive it.
 - If there is a conflict, check `status` and the owner. Do not use `--force` automatically: it bypasses the ownership check rather than protecting files.
 - If the CLI reports corrupt or legacy claim storage, do not delete files or refs blindly. See [inspection and recovery](./claims-git-refs.md#inspection-and-recovery).
@@ -256,6 +258,7 @@ The command prints one JSON document with all task cards and claims. It writes n
 - Each card has one column: `done`, `needs_you`, `in_progress`, `next`, or `backlog`.
 - `needs_you` has a reason: `accept`, `question`, `blocked`, `claim_expired`, or `claim_unreadable`.
 - A claim that cannot be read does not hide the others. The `claim_unreadable` diagnostic names its task and Git ref.
+- `claim.agent` is the agent name, or `null` if the agent did not give one.
 - `in_progress` with `unclaimed: true` means the card says work is in progress, but no active claim exists.
 - `next` is a `ready` card without blockers. A missing dependency is a blocker.
 - All cards of the current worktree count. A card from another worktree counts only if it changed there since the merge base with the current branch.

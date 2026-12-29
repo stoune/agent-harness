@@ -42,6 +42,7 @@ const STRINGS = {
     claim_unreadable: 'The claim cannot be read',
     noReason: 'No reason is recorded.',
     noClaim: 'No claim',
+    agent: 'Agent: {0}',
     lastCheck: 'Last check: {0}',
     claimUpdated: 'Claim updated {0}',
     blockedBy: 'Blocked by: {0}',
@@ -64,6 +65,7 @@ const STRINGS = {
     dependsOn: 'Depends on',
     claim: 'Claim',
     claimStatus: 'Claim status',
+    claimAgent: 'Agent',
     claimWorktree: 'Claim worktree',
     claimedAt: 'Claimed',
     updatedAt: 'Claim updated',
@@ -113,6 +115,7 @@ const STRINGS = {
     claim_unreadable: 'Бронювання не вдається прочитати',
     noReason: 'Причину не записано.',
     noClaim: 'Без бронювання',
+    agent: 'Агент: {0}',
     lastCheck: 'Остання перевірка: {0}',
     claimUpdated: 'Бронювання оновлено {0}',
     blockedBy: 'Чекає на: {0}',
@@ -135,6 +138,7 @@ const STRINGS = {
     dependsOn: 'Залежить від',
     claim: 'Бронювання',
     claimStatus: 'Стан бронювання',
+    claimAgent: 'Агент',
     claimWorktree: 'Worktree бронювання',
     claimedAt: 'Заброньовано',
     updatedAt: 'Бронювання оновлено',
@@ -224,7 +228,7 @@ export function groupCards(cards) {
 export function matches(card, query) {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return true;
-  return [card.id, card.title, card.summary, card.worktree, card.claim?.worktree, card.claim?.note]
+  return [card.id, card.title, card.summary, card.worktree, card.claim?.agent, card.claim?.worktree, card.claim?.note]
     .some((value) => String(value ?? '').toLocaleLowerCase().includes(needle));
 }
 

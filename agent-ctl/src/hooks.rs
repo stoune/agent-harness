@@ -163,7 +163,8 @@ pub fn cmd_session_start_for_host(repo_root: &Path, host: HookHost) -> i32 {
     )];
     for (tid, info) in claims.iter().take(10) {
         lines.push(format!(
-            "  CLAIMED {tid}: worktree={} note={}",
+            "  CLAIMED {tid}: agent={} worktree={} note={}",
+            plan::agent_label(info.agent.as_deref()),
             info.worktree,
             startup_note(&info.note)
         ));

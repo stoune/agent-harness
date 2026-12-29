@@ -2,9 +2,9 @@
 id: T-WF-16
 title: Record the agent in claims and enable claims for Codex
 priority: P1
-status: ready
+status: local_accepted
 depends_on: []
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Keep claims in Git refs, store the agent name and make claims work from Codex.
 ---
 
@@ -32,7 +32,7 @@ summary: Keep claims in Git refs, store the agent name and make claims work from
 
 ## Acceptance Checks
 
-- [ ] Verify that version 1 claims stay readable and an old CLI reports a clear error for version 2.
-- [ ] In a trusted project, run claim, progress and release from the default Codex sandbox, in the main and a linked worktree.
-- [ ] If the rule does not apply, record the cause and verify that the board shows unclaimed work.
-- [ ] Run CLI tests, Clippy, skill mirror checks and harness E2E.
+- [x] Verify that version 1 claims stay readable and an old CLI reports a clear error for version 2.
+- [x] In a trusted project, run claim, progress and release from the default Codex sandbox, in the main and a linked worktree. Passed with Codex 0.180.0 in WSL. A live run on Windows is open: that Codex is not signed in; only the offline rule check passed.
+- [x] If the rule does not apply, record the cause and verify that the board shows unclaimed work. Without the rule, the claim fails with the read-only `.git` error. The board tests cover unclaimed work.
+- [x] Run CLI tests, Clippy, skill mirror checks and harness E2E.

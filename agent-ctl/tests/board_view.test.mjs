@@ -61,6 +61,7 @@ test('relative time picks a unit', () => {
 
 test('texts, statuses and reasons', () => {
   assert.equal(text('uk', 'needsYou'), 'Потрібні ви');
+  assert.equal(text('uk', 'agent', 'codex'), 'Агент: codex');
   assert.equal(text('en', 'showAll', 7), 'Show all (7)');
   assert.equal(statusText('en', 'blocked'), 'blocked');
   assert.equal(statusText('uk', 'done'), 'завершена');
@@ -108,9 +109,9 @@ test('search covers id, title, summary, worktree and note in any case', () => {
     title: 'Дошка задач',
     summary: 'Read only',
     worktree: 'feat/board',
-    claim: { worktree: 'other-tree', note: 'Waiting for colors' },
+    claim: { agent: 'Codex', worktree: 'other-tree', note: 'Waiting for colors' },
   });
-  for (const query of ['t-wf', 'ДОШКА', 'read ONLY', 'feat/', 'other-tree', 'colors', '  ']) {
+  for (const query of ['t-wf', 'ДОШКА', 'read ONLY', 'feat/', 'other-tree', 'codex', 'colors', '  ']) {
     assert.ok(matches(subject, query), query);
   }
   assert.ok(!matches(subject, 'missing'));

@@ -152,19 +152,22 @@ List task cards and live/expired claim refs. --plan filters by roadmap.
 dependencies and no active claim.
 "),
         ("plan", "claim") => Some("\
-USAGE: agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
+USAGE: agent-ctl plan claim <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
 
 Claim a task using a compare-and-swap Git ref shared by worktrees in this clone.
 --status defaults to in_progress; --ttl-minutes defaults to 240 (minimum 1).
+--agent names the claiming agent, such as claude-code or codex. Without it,
+AGENT_CTL_AGENT is used; otherwise the agent is shown as unknown.
 --note records context. --force permits an ad-hoc ID and can override a claim
 from another worktree; use it only after checking ownership. Expired claims
 can be reclaimed. Existing legacy JSON claims block this command.
 "),
         ("plan", "progress") => Some("\
-USAGE: agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
+USAGE: agent-ctl plan progress <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
 
 Record live status, a note, and repeatable --check entries on an existing
 Git-ref claim. Progress does not create or revive an absent or expired claim.
+--agent or AGENT_CTL_AGENT changes the agent name; otherwise it is kept.
 --ttl-minutes defaults to 240 (minimum 1). --force can take over ownership
 of an active claim after checking its owner; it cannot revive an expired claim.
 "),
@@ -325,9 +328,14 @@ fn takes_value(group: &str, command: &str, arg: &str) -> bool {
             "--id" | "--priority" | "--status" | "--depends-on" | "--plan" | "--summary"
         ),
         ("plan", "status") => arg == "--plan",
-        ("plan", "claim") => matches!(arg, "--status" | "--ttl-minutes" | "--note"),
+        ("plan", "claim") => {
+            matches!(arg, "--agent" | "--status" | "--ttl-minutes" | "--note")
+        }
         ("plan", "progress") => {
-            matches!(arg, "--status" | "--ttl-minutes" | "--note" | "--check")
+            matches!(
+                arg,
+                "--agent" | "--status" | "--ttl-minutes" | "--note" | "--check"
+            )
         }
         ("decision", "migrate") => arg == "--confirm",
         ("decision", "add") => matches!(

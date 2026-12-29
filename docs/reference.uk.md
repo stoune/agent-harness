@@ -96,7 +96,7 @@ definition = "docs/workflows/cards-v1.toml"
 
 Якщо `agent_targets` містить `codex`, `.codex/hooks.json` реєструє hooks `SessionStart` та `PreToolUse` для стартового контексту й підтримуваних команд оболонки. Скіли в `.agents/skills/` безпосередньо включають канонічні шаблони з `.github/skills/`, тому кожен скіл має одне джерело. Codex не підтримує інтерактивне рішення hook `ask`. Коли правило вимагає погодження, hook блокує команду й показує пояснення; інші клієнти зберігають власну поведінку запиту дозволу.
 
-`.codex/rules/agent-ctl.rules` дозволяє Codex виконувати `agent-ctl plan claim`, `release` і `progress` поза пісочницею без запиту: заявки зберігаються як Git refs, а пісочниця тримає `.git` доступним лише для читання. Коміти, push та інші команди й далі підпорядковані вашим налаштуванням дозволів Codex. Codex читає цей файл лише після того, як ви довірите проєкту, а формат правил експериментальний. Якщо `.git` доступний лише для читання, `plan claim`, `progress` і `release` називають саме цю причину, а не одночасну зміну.
+`.codex/rules/agent-ctl.rules` дозволяє Codex виконувати `agent-ctl plan claim`, `release` і `progress` поза пісочницею без запиту: заявки зберігаються як Git refs, а пісочниця тримає `.git` доступним лише для читання. Він також дозволяє `agent-ctl board serve`, бо пісочниця на Linux і WSL блокує локальні порти. Коміти, push та інші команди й далі підпорядковані вашим налаштуванням дозволів Codex. Codex читає цей файл лише після того, як ви довірите проєкту, а формат правил експериментальний. Якщо `.git` доступний лише для читання, `plan claim`, `progress` і `release` називають саме цю причину, а не одночасну зміну.
 
 Якщо `agent_targets` містить `claude`, `.claude/settings.json` реєструє hooks `SessionStart` та `PreToolUse`, а Copier генерує `.claude/skills/` з тих самих шаблонів `.github/skills/`.
 
@@ -167,8 +167,8 @@ agent-ctl plan status --help
 ```text
 agent-ctl plan new <TITLE> [--id <ID>] [--priority <P0..P3|independent>] [--status <STATUS>] [--depends-on <ID,ID>] [--plan <NAME>] [--summary <TEXT>] [--sync]
 agent-ctl plan status [--plan <NAME>] [--ready]
-agent-ctl plan claim <TASK_ID> [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
-agent-ctl plan progress <TASK_ID> [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
+agent-ctl plan claim <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--ttl-minutes <MIN>] [--note <TEXT>] [--force]
+agent-ctl plan progress <TASK_ID> [--agent <NAME>] [--status <STATUS>] [--note <TEXT>] [--check <TEXT>...] [--ttl-minutes <MIN>] [--force]
 agent-ctl plan release <TASK_ID> [--force]
 agent-ctl plan validate
 agent-ctl plan sync [--check] [--from-index]
@@ -178,6 +178,8 @@ agent-ctl plan sync [--check] [--from-index]
 - `plan new` також перевіряє картки в `docs/archive/tasks/`: їхні ID не можна використати повторно. Якщо архівну картку неможливо прочитати або вона некоректна, команда повідомляє про помилку.
 - Створення картки потребує підтримки жорстких посилань у файловій системі. Захист від перезапису не гарантує унікальності ID при одночасному створенні в різних планах або worktree.
 - `claim` позначає задачу зайнятою, `progress` записує перебіг, а `release` звільняє бронювання. Це не змінює постійний статус у картці й не блокує редагування файлів.
+- `--agent` записує, який агент працює, наприклад `claude-code` або `codex`. Без нього `agent-ctl` бере змінну середовища `AGENT_CTL_AGENT`. Якщо немає й її, ім'я буде `unknown`: програма його не вгадує. `progress` у тому самому worktree зберігає записане ім'я.
+- Нові й оновлені бронювання мають версію схеми 2, навіть без імені агента. Старіший `agent-ctl` відхиляє їх із помилкою, і тоді його команди бронювання не працюють у всьому клоні. Оновіть кожен `agent-ctl`, який працює з цим клоном.
 - Бронювання має строк дії та координується між пов'язаними worktree одного клону. Після спливу його можна створити знову; `progress` сам його не відновить.
 - При конфлікті перевірте `status` і власника. Не використовуйте `--force` автоматично: він обходить перевірку власника, а не захищає файли.
 - Якщо CLI повідомляє про пошкоджене чи старе сховище бронювань, не видаляйте файли або refs навмання. Див. [діагностику й відновлення](./claims-git-refs.uk.md#діагностика-і-відновлення).
@@ -252,6 +254,7 @@ agent-ctl board snapshot --json
 - Кожна картка має одну колонку: `done`, `needs_you`, `in_progress`, `next` або `backlog`.
 - `needs_you` має причину: `accept`, `question`, `blocked`, `claim_expired` або `claim_unreadable`.
 - Бронювання, яке не вдалося прочитати, не приховує решту. Діагностика `claim_unreadable` називає його задачу та Git ref.
+- `claim.agent` - це ім'я агента або `null`, якщо агент себе не назвав.
 - `in_progress` з `unclaimed: true` означає, що за карткою робота триває, але активного бронювання немає.
 - `next` - це картка `ready` без блокерів. Відсутня залежність є блокером.
 - Усі картки поточного worktree враховуються. Картка з іншого worktree враховується лише тоді, коли вона там змінилася після спільної бази злиття з поточною гілкою.

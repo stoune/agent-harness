@@ -69,8 +69,12 @@ for path in sys.argv[1:]:
 PY
   rules_file="$profile/.codex/rules/agent-ctl.rules"
   grep -Fq 'pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]]' "$rules_file" \
-    || fail "$label Codex rules must allow only claim commands"
-  [ "$(grep -c 'prefix_rule(' "$rules_file")" = 1 ] || fail "$label Codex rules must contain one rule"
+    || fail "$label Codex rules must allow the claim commands"
+  grep -Fq 'pattern = ["agent-ctl", "board", "serve"]' "$rules_file" \
+    || fail "$label Codex rules must allow the local board"
+  [ "$(grep -c 'prefix_rule(' "$rules_file")" = 2 ] || fail "$label Codex rules must contain two rules"
+  cmp -s "$rules_file" "$REPO_ROOT/.codex/rules/agent-ctl.rules" \
+    || fail "$label Codex rules differ from this repository's rules"
   diff -qr "$profile/.github/skills" "$profile/.agents/skills" >/dev/null 2>&1 \
     || fail "$label canonical and mirrored skill trees differ"
 }

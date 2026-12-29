@@ -446,6 +446,7 @@ fn parse_and_run_claim(
     args: &[String],
 ) -> i32 {
     let mut task_id: Option<String> = None;
+    let mut agent: Option<String> = None;
     let mut status = "in_progress".to_string();
     let mut ttl_minutes: i64 = 240;
     let mut note = String::new();
@@ -461,6 +462,14 @@ fn parse_and_run_claim(
             "--force" => {
                 force = true;
                 i += 1;
+            }
+            "--agent" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--agent` requires a value.");
+                    return 2;
+                };
+                agent = Some(v.clone());
+                i += 2;
             }
             "--status" => {
                 let Some(v) = args.get(i + 1) else {
@@ -511,6 +520,7 @@ fn parse_and_run_claim(
         config,
         &ClaimOptions {
             task_id,
+            agent,
             status,
             ttl_minutes,
             note,
@@ -521,6 +531,7 @@ fn parse_and_run_claim(
 
 fn parse_and_run_progress(repo_root: &std::path::Path, args: &[String]) -> i32 {
     let mut task_id: Option<String> = None;
+    let mut agent: Option<String> = None;
     let mut status: Option<String> = None;
     let mut note: Option<String> = None;
     let mut checks: Vec<String> = Vec::new();
@@ -537,6 +548,14 @@ fn parse_and_run_progress(repo_root: &std::path::Path, args: &[String]) -> i32 {
             "--force" => {
                 force = true;
                 i += 1;
+            }
+            "--agent" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("ERROR: `--agent` requires a value.");
+                    return 2;
+                };
+                agent = Some(v.clone());
+                i += 2;
             }
             "--status" => {
                 let Some(v) = args.get(i + 1) else {
@@ -594,6 +613,7 @@ fn parse_and_run_progress(repo_root: &std::path::Path, args: &[String]) -> i32 {
         repo_root,
         &ProgressOptions {
             task_id,
+            agent,
             status,
             note,
             checks,

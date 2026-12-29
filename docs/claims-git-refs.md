@@ -34,7 +34,7 @@ flowchart LR
 |---|---|---|
 | ID, title, priority, persistent status, dependencies | Markdown card in a configured tasks directory. | Versioned task description and source of persistent state. |
 | Task table | Generated portion of a roadmap index. | Derived card overview, not a separate claim state. |
-| Owner, live status, expiry, note, checks | Blob referenced by a task-specific ref. | Temporary activity; does not replace the card. |
+| Owner, agent name, live status, expiry, note, checks | Blob referenced by a task-specific ref. | Temporary activity; does not replace the card. |
 
 `agent-ctl plan status` reads cards and refs. An active claim supplies the displayed `liveStatus`; otherwise the card status is shown. An expired ref is displayed separately as `EXPIRED`, but is not treated as an active claim.
 
@@ -64,7 +64,7 @@ stateDiagram-v2
 The following example **creates and changes a real claim**, then releases it; `T-001` must exist in a configured plan. `--check` records the operator's statement; it does not run the test.
 
 ```powershell
-agent-ctl plan claim T-001 --note "Implementing the task"
+agent-ctl plan claim T-001 --agent codex --note "Implementing the task"
 agent-ctl plan progress T-001 --check "Targeted tests passed"
 agent-ctl plan status
 agent-ctl plan release T-001
@@ -74,12 +74,13 @@ Example JSON blob for `T-001`, with illustrative values. Its ref suffix is `542d
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "taskId": "T-001",
   "generation": "generation-example",
   "revision": "revision-example",
   "entry": {
     "worktree": "<worktree-path>",
+    "agent": "codex",
     "host": "<host>",
     "liveStatus": "in_progress",
     "claimedAtUtc": "2026-12-14T10:00:00Z",
@@ -91,7 +92,7 @@ Example JSON blob for `T-001`, with illustrative values. Its ref suffix is `542d
 }
 ```
 
-The CLI validates the schema version, matching IDs in the ref and blob, allowed status, timestamps, and required fields. Corrupt data or unknown fields produce an error; they are not treated as a missing claim. The `host` and path can contain private information.
+The CLI validates the schema version, matching IDs in the ref and blob, allowed status, timestamps, and required fields. Corrupt data or unknown fields produce an error; they are not treated as a missing claim. Version 2 adds the optional `agent` name. The CLI reads versions 1 and 2 and writes version 2. An older CLI rejects version 2 and stops its claim commands, so it cannot ignore the claim. The `host` and path can contain private information.
 
 ## Level 3. Implementation and concurrency
 
@@ -163,7 +164,7 @@ The CLI adds a `generation` for new claim ownership and a new `revision` for eac
 #### Limits
 
 - CAS protects a particular Git ref from stale updates by protocol participants; it does **not lock** task cards or other files.
-- The owner is a worktree path, not an individual session. Two sessions in the same worktree can appear to be one owner.
+- The owner is a worktree path, not an individual session. Two sessions in the same worktree can appear to be one owner. The agent name is information for people; it does not affect ownership.
 - Expiry is checked against the local clock when a command runs; it does not stop a process that keeps working after expiry.
 - `--force` can bypass the ownership check, but does not bypass CAS and is not authorization.
 - Separate clones do not share their local ref. Special refs are not secret: an explicit refspec or mirror can transfer them.

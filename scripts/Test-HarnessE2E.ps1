@@ -282,8 +282,11 @@ try {
         }
         Assert-EquivalentFiles (Join-Path $codexProfile.Root '.github\skills') (Join-Path $codexProfile.Root '.agents\skills') "$($codexProfile.Name)"
         $codexRules = Get-Content -Raw -LiteralPath (Join-Path $codexProfile.Root '.codex\rules\agent-ctl.rules')
-        Assert-True ($codexRules.Contains('pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]]')) "$($codexProfile.Name) Codex rules must allow only claim commands"
-        Assert-True ([regex]::Matches($codexRules, 'prefix_rule\(').Count -eq 1) "$($codexProfile.Name) Codex rules must contain one rule"
+        Assert-True ($codexRules.Contains('pattern = ["agent-ctl", "plan", ["claim", "release", "progress"]]')) "$($codexProfile.Name) Codex rules must allow the claim commands"
+        Assert-True ($codexRules.Contains('pattern = ["agent-ctl", "board", "serve"]')) "$($codexProfile.Name) Codex rules must allow the local board"
+        Assert-True ([regex]::Matches($codexRules, 'prefix_rule\(').Count -eq 2) "$($codexProfile.Name) Codex rules must contain two rules"
+        $ownRules = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot '.codex\rules\agent-ctl.rules')
+        Assert-True ($codexRules -ceq $ownRules) "$($codexProfile.Name) Codex rules differ from this repository's rules"
     }
 
     # Exercise the rendered Codex contract through the locally built CLI.

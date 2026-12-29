@@ -66,6 +66,8 @@ pub struct Blocker {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimView {
+    /// `null` when the agent did not name itself.
+    pub agent: Option<String>,
     pub worktree: Option<String>,
     pub live_status: String,
     pub claimed_at: String,
@@ -407,6 +409,7 @@ fn card_view(
 ) -> CardView {
     let card = loaded.card;
     let claim = claim.map(|(entry, worktree)| ClaimView {
+        agent: entry.agent.clone(),
         worktree,
         live_status: entry.live_status.clone(),
         claimed_at: entry.claimed_at_utc.clone(),
