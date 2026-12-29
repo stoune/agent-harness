@@ -7,62 +7,27 @@ metadata:
 
 # Skill: SVG vector images (`/qwen-svg`)
 
-You draw by writing SVG code. Follow the steps in order.
+You draw by writing SVG code. Choose **one** recipe and ignore the other two. Check from top to bottom and take the first match:
 
-## Step 1. Pick the type
+1. The request lists steps or named parts, or asks for arrows: **Recipe A, diagram**. This is true even if the user calls it a picture or an illustration.
+2. The request asks for an icon, a button or a symbol: **Recipe B, icon**.
+3. Anything else: **Recipe C, illustration**.
 
-| Type | viewBox | Limit |
-| --- | --- | --- |
-| Icon | `0 0 24 24` | 1-5 shapes, no text |
-| Diagram | see step 3 | 2-9 steps, short labels |
-| Illustration | `0 0 800 600` | 10-40 shapes |
+Then follow the rules at the end.
 
-If the request lists steps, or asks for arrows between named things, the type is Diagram, even if the user calls it an illustration.
+## Recipe A: diagram
 
-For an icon or an illustration, use another size if the user gives one.
+1. Write down the steps and count them. Call this number N. The largest N is 9.
+2. Copy the code below. Keep blocks `step-1` to `step-N` and delete the rest.
+3. Replace each `LABEL` with a step name from the request. Shorten names longer than 14 letters.
+4. Set HEIGHT in both places: 170 for N = 2-3, 320 for N = 4-6, 470 for N = 7-9.
 
-## Step 2. Pick the colors
-
-Use the user's colors. If there are none, use only these:
-
-- background `#fbfaf5`, light fill `#e3ebf3`, white `#ffffff`
-- dark lines and text `#202a37`, gray text `#526170`
-- main color `#184e88`, accent `#a82d3a`, yellow `#e0b040`, green `#4f8a5b`
-
-Text must contrast with its background: dark text on a light fill, white text on `#184e88`.
-
-## Step 3. Plan the positions
-
-Before writing code, decide x, y, width and height of each object.
-
-- Use whole numbers. In diagrams, use multiples of 10.
-- Keep everything at least 20 units from the canvas edge (2 units in an icon).
-- Outside diagrams, text width is about `number of letters x font-size x 0.6`. If it does not fit, shorten it.
-- Draw only what the user asked for. Do not add empty rectangles, bars or other decoration.
-- Things drawn later cover things drawn earlier. Order: background, far objects, near objects, arrows, text.
-
-**Diagram layout.** Do not plan positions. Count the steps in the request. Call this number N. Use the ready blocks from step 4: the first N blocks and no more. The canvas width is always 740. The height is 170 for N = 2-3, 320 for N = 4-6 and 470 for N = 7-9.
-
-**Icon layout.** Name the 1-3 parts that make the object recognizable. Center them on x = 12. Mirror the left and right sides. Parts may touch, but must not cross each other. Use as few lines as possible.
-
-**Illustration layout.** Choose the ground line first, for example y = 440. Far objects are smaller and stand on that line. Flying objects are above it, between y = 80 and y = 300. Give the main object the largest size and keep it away from the others.
-
-## Step 4. Write the code
-
-Start from this frame:
+Do not change any other number. Do not add arrows, icons or shapes: each block already contains the arrow that leads to it.
 
 ```svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
-  <title>Short name of the picture</title>
-  <rect id="background" width="800" height="600" fill="#fbfaf5"/>
-</svg>
-```
-
-Put one `<g id="...">` for each object before `</svg>`. Use your own width and height in both places. An icon has no background `<rect>`.
-
-Diagram. Copy blocks `step-1` to `step-N`. Change only the `LABEL` texts. Do not change any number. Each block already contains the arrow that leads to it, so add no arrows:
-
-```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 HEIGHT">
+<title>TITLE</title>
+<rect id="background" width="740" height="HEIGHT" fill="#fbfaf5"/>
 <g id="step-1">
   <rect x="40" y="40" width="180" height="90" rx="8" fill="#e3ebf3" stroke="#184e88" stroke-width="2"/>
   <text x="130" y="91" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#202a37">LABEL 1</text>
@@ -107,66 +72,83 @@ Diagram. Copy blocks `step-1` to `step-N`. Change only the `LABEL` texts. Do not
   <rect x="520" y="340" width="180" height="90" rx="8" fill="#e3ebf3" stroke="#184e88" stroke-width="2"/>
   <text x="610" y="391" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#202a37">LABEL 9</text>
 </g>
+</svg>
 ```
 
-If a label is longer than 14 letters, shorten it.
+## Recipe B: icon
 
-Icon. All shapes share one line style. Copy this frame and replace the shapes inside `<g>`:
+Copy this file. Replace SHAPES with shapes from the table:
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <title>Home</title>
+  <title>TITLE</title>
   <g fill="none" stroke="#202a37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M3 11L12 3L21 11"/>
-    <path d="M5 10V21H19V10"/>
-    <path d="M10 21V14H14V21"/>
+    SHAPES
   </g>
 </svg>
 ```
 
-More icons in the same frame. Start from the closest one:
+| Object | SHAPES |
+| --- | --- |
+| house, home | `<path d="M3 11L12 3L21 11"/><path d="M5 10V21H19V10"/><path d="M10 21V14H14V21"/>` |
+| lock, closed lock, password | `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7A4 4 0 0 1 16 7V11"/>` |
+| envelope, mail, letter, message | `<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7L12 14L21 7"/>` |
+| user, person, profile | `<circle cx="12" cy="8" r="4"/><path d="M4 21A8 8 0 0 1 20 21"/>` |
+| search, magnifier | `<circle cx="11" cy="11" r="7"/><path d="M16 16L21 21"/>` |
+| file, document, page | `<path d="M6 3H14L18 7V21H6Z"/><path d="M14 3V7H18"/>` |
+| cart, basket, shop | `<path d="M2 4H5L8 15H18L21 7H6"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>` |
+| done, success, check | `<circle cx="12" cy="12" r="9"/><path d="M8 12L11 15L16 9"/>` |
+| close, cancel, delete | `<path d="M5 5L19 19"/><path d="M19 5L5 19"/>` |
+| add, plus | `<path d="M12 4V20"/><path d="M4 12H20"/>` |
+| download, save | `<path d="M12 3V15"/><path d="M7 10L12 15L17 10"/><path d="M4 21H20"/>` |
+| time, clock | `<circle cx="12" cy="12" r="9"/><path d="M12 7V12L15 14"/>` |
+| chart, statistics | `<path d="M4 4V20H20"/><path d="M8 16V12"/><path d="M12 16V8"/><path d="M16 16V10"/>` |
+
+If the object is in the table, copy its shapes exactly. If it is not, draw 1-3 simple shapes that make it recognizable:
+
+- Keep all numbers between 3 and 21, and center the shapes on x = 12.
+- Mirror the left and right sides. Shapes may touch, but must not cross each other.
+- Use no text and as few lines as possible.
+
+## Recipe C: illustration
+
+Start from this file:
 
 ```svg
-<!-- lock --> <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7A4 4 0 0 1 16 7V11"/>
-<!-- mail --> <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7L12 14L21 7"/>
-<!-- user --> <circle cx="12" cy="8" r="4"/><path d="M4 21A8 8 0 0 1 20 21"/>
-<!-- search --> <circle cx="11" cy="11" r="7"/><path d="M16 16L21 21"/>
-<!-- file --> <path d="M6 3H14L18 7V21H6Z"/><path d="M14 3V7H18"/>
-<!-- check --> <circle cx="12" cy="12" r="9"/><path d="M8 12L11 15L16 9"/>
-<!-- download --> <path d="M12 3V15"/><path d="M7 10L12 15L17 10"/><path d="M4 21H20"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <title>TITLE</title>
+  <rect id="background" width="800" height="600" fill="#e3ebf3"/>
+  <rect id="ground" y="440" width="800" height="160" fill="#4f8a5b"/>
+</svg>
 ```
 
-Illustration. Build each object from simple shapes, then add one lighter or darker shape for light:
+1. List the objects from the request. Draw only them, plus the sky and the ground if the scene is outdoors.
+2. Objects that stand end exactly at y = 440. Flying objects are between y = 80 and y = 300.
+3. Give the main object the largest size. Keep the objects apart and at least 20 units from the edge.
+4. Draw far objects first and near objects last.
+5. Put each object in its own `<g id="...">`. Build it from 2-6 simple shapes, then add one lighter shape for light. Example of a tree that stands on the ground:
 
 ```svg
 <g id="tree">
-  <rect x="390" y="380" width="20" height="100" fill="#6b4a2f"/>
-  <circle cx="400" cy="320" r="80" fill="#4f8a5b"/>
-  <circle cx="375" cy="295" r="35" fill="#6fa77a"/>
+  <rect x="390" y="340" width="20" height="100" fill="#6b4a2f"/>
+  <circle cx="400" cy="280" r="80" fill="#4f8a5b"/>
+  <circle cx="375" cy="255" r="35" fill="#6fa77a"/>
 </g>
 ```
 
-Objects must stand on something: the bottom of an object equals the top of the ground.
-
-## Step 5. Follow these rules
+## Rules for all recipes
 
 1. Use only `svg`, `title`, `desc`, `defs`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `linearGradient`, `radialGradient` and `stop`.
 2. Write colors as attributes, such as `fill="#184e88"`. Do not use `<style>`, CSS, scripts, filters, embedded images or links to other files.
 3. A line or an open path needs `stroke`, and `fill="none"` if it has a bend.
 4. Do not write comments (`<!-- -->`) or your thoughts in the code. Close every tag. In text, write `&amp;` for `&` and `&lt;` for `<`.
 5. Give each `id` a different name.
-6. Write labels in the user's language. Use a font size of 16 or more in diagrams.
+6. Write the title and all labels in the language of the request. Do not translate them.
 7. Prefer simple shapes in the right place over many details.
 
-## Step 6. Check and answer
+Colors, unless the user gives others: background `#fbfaf5`, light blue `#e3ebf3`, white `#ffffff`, dark `#202a37`, gray `#526170`, blue `#184e88`, red `#a82d3a`, yellow `#e0b040`, green `#4f8a5b`, brown `#6b4a2f`. Put dark text on light colors and white text on blue.
 
-Go through the code once and fix what fails:
-
-- Does each object from the request appear, with the right label? Is anything there that nobody asked for?
-- Is each object inside the viewBox?
-- Does any text leave its box or touch other text?
-- Diagram: is the number of blocks equal to the number of steps in the request?
-- Does the file end with `</svg>`?
+Before you answer, check that every object or step from the request is there, that nothing else was added, and that the file ends with `</svg>`.
 
 If you cannot write files, answer with one complete `svg` code block and nothing else. If you can, save the file in the project's asset folder. Do not overwrite an existing picture without permission.
 
@@ -178,7 +160,7 @@ If you cannot write files, answer with one complete `svg` code block and nothing
 - Parse the file with an XML parser, render it, and look at the result. If you cannot render it, say so.
 - Keep this static SVG as the master. Make PNG, PDF and other formats from it.
 - **Book:** `printed text size = font-size x printed width / viewBox width`. Keep it at 7 pt or more. Check the picture in grayscale. Put the caption in the book, not in the picture.
-- **Other diagrams:** the narrow layout keeps text readable in a book. For a tree, a cycle or a wide screen, keep the box size and the 60-unit gaps, and choose other places.
+- **Other diagrams:** the narrow layout keeps text readable in a book. You may leave the recipe for a tree, a cycle, a wide screen or a custom size. Keep the box size and the 60-unit gaps.
 - **Print and logos:** convert text to paths in a copy, for example with Inkscape.
 - **Android:** [Vector Asset Studio](https://developer.android.com/studio/write/vector-asset-studio) does not import text, filters or dashed lines.
 - **Several SVGs inlined in one web page:** start each id with the file name, so ids do not collide.
