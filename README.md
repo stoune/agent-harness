@@ -15,9 +15,9 @@ The goal is a **one-person software factory**: agents do the routine work, and y
 
 ## What's new in 2.0 (alpha)
 
-The current version is `2.0.0-alpha.4`. It is an early test version of the 2.x line. There was no 1.x.
+The current version is `2.0.0-alpha.4`. [Download it](https://github.com/stoune/agent-harness/releases/tag/agent-ctl/v2.0.0-alpha.4) or [install it from source](#getting-started). It is an early test version of the 2.x line. There was no 1.x.
 
-- **A board for all your agents.** Run `agent-ctl board serve` to open a local page with three main columns: *Needs you*, *In progress* and *Next*. It collects task cards from every Git worktree of the clone and refreshes itself. The page is read-only and works offline.
+- **A board for all your agents.** Run `agent-ctl board serve` to open a local page with three main columns: *Needs you*, *In progress* and *Next*. It collects task cards from every Git worktree of the clone and refreshes itself. If an agent gave its name, the board shows who holds the task. The page is read-only and works offline.
 - **The `/board` skill.** Ask your agent to "show the board" in any project with task cards. The agent opens the page or answers in chat.
 - **Board data for scripts.** `agent-ctl board snapshot --json` prints the same data as JSON.
 - **One broken file no longer hides the rest.** The board names the damaged card or claim and still shows the others.
@@ -26,7 +26,7 @@ The current version is `2.0.0-alpha.4`. It is an early test version of the 2.x l
 
 **Do I need to migrate?** No. The board reads the task cards you already have. Update `agent-ctl` and the skills by running the installer again.
 
-**Not ready yet:** changing tasks from the board, migrating cards to a custom workflow, and showing which agent holds a task. In the Codex sandbox on Linux and WSL, the board needs your permission to open a local port.
+**Not ready yet:** changing tasks from the board and migrating cards to a custom workflow. In the Codex sandbox on Linux and WSL, the board needs your permission to open a local port.
 
 ## When it helps
 
@@ -129,6 +129,31 @@ sh ./scripts/install-harness.sh
 ```
 
 Make sure `~/.cargo/bin` is in your `PATH`.
+
+**Do not want to build `agent-ctl`?** Download a ready-made program from [GitHub Releases](https://github.com/stoune/agent-harness/releases), so you need neither Rust nor Docker:
+
+| Your computer | File name ends with |
+| --- | --- |
+| Windows | `x86_64-pc-windows-msvc.zip` |
+| Linux or WSL, Intel or AMD processor | `x86_64-unknown-linux-musl.tar.gz` |
+| Linux, ARM processor | `aarch64-unknown-linux-musl.tar.gz` |
+| Mac, Apple processor | `aarch64-apple-darwin.tar.gz` |
+| Mac, Intel processor | `x86_64-apple-darwin.tar.gz` |
+
+1. Unpack the archive and put `agent-ctl` (`agent-ctl.exe` on Windows) into a folder from your `PATH`.
+2. The archive holds only the program. To install the skills, run the installer from the cloned repository without the build:
+
+```powershell
+# Windows
+.\scripts\Install-Harness.ps1 -SkipAgentCtlBuild -EnsureCopier
+```
+
+```sh
+# Linux / macOS / WSL
+SKIP_AGENT_CTL_BUILD=1 sh ./scripts/install-harness.sh
+```
+
+The programs are not code-signed, so Windows or macOS may show a warning. Compare the download with `SHA256SUMS` from the same release.
 
 ### 2. Attach the harness to a project
 
